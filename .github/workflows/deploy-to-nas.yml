@@ -10,7 +10,11 @@ jobs:
     name: Auto-Deploy to Synology NAS
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Remote Deployment via SSH
+      - name: Trigger Remote Deployment via SSH (when NAS secrets are set)
+        if: ${{ env.NAS_HOST != '' && env.NAS_USER != '' }}
+        env:
+          NAS_HOST: ${{ secrets.NAS_HOST }}
+          NAS_USER: ${{ secrets.NAS_USER }}
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.NAS_HOST }}
@@ -32,4 +36,3 @@ jobs:
             echo "Rebuilding and updating containers..."
             docker compose up -d --build
             echo "Deployment successful!"
-

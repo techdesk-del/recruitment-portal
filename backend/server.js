@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import express from 'express';
 import { createServer } from 'http';
 import cors from 'cors';
@@ -24,6 +27,18 @@ const io = initSocket(httpServer);
 
 // Mount API Routes
 app.use('/api', apiRouter);
+
+// Serve compiled React SPA in single-server production deployments (VPS / PM2)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const frontendDistPath = path.resolve(__dirname, '../frontend/dist');
+
+if (fs.existsSync(frontendDistPath)) {
+  app.use(express.static(frontendDistPath));
+  app.get(/^\/(?!api|socket\.io).*/, (req, res) => {
+    res.sendFile(path.join(frontendDistPath, 'index.html'));
+  });
+}
 
 // Initialize Database Connection, Auto-seed, and Background Queue
 connectDB().then(async () => {

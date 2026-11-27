@@ -17,7 +17,7 @@ import {
 import { INITIAL_CANDIDATES, INITIAL_JOBS, INITIAL_INTERVIEWS, INITIAL_CALL_RECORDS } from '../data/mockData';
 import { downloadCandidateResume as downloadPdf, downloadBulkResumes as downloadBulkPdf } from '../utils/resumeGenerator';
 import { getSocket, closeSocket } from '../services/socket';
-import { recruitmentApi } from '../services/api';
+import { recruitmentApi, BASE_URL } from '../services/api';
 
 export interface CallingMetrics {
   totalCallsMade: number;
@@ -755,7 +755,7 @@ export const RecruitmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const exportToExcel = async () => {
         try {
           showToast('info', 'Generating Tracker Sheet', 'Preparing Excel workbook in exact Candidate Tracker format...');
-          const response = await fetch('http://localhost:5000/api/candidates/export/excel');
+          const response = await fetch(`${BASE_URL}/api/candidates/export/excel`);
           if (!response.ok) throw new Error(`Export failed with status: ${response.status}`);
           const blob = await response.blob();
           const url = window.URL.createObjectURL(blob);
@@ -776,7 +776,7 @@ export const RecruitmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const exportToCSV = async () => {
         try {
           // First attempt downloading server-rendered synced CSV
-          const response = await fetch('http://localhost:5000/api/candidates/export/csv');
+          const response = await fetch(`${BASE_URL}/api/candidates/export/csv`);
           if (response.ok) {
             const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);

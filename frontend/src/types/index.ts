@@ -318,5 +318,81 @@ export interface CandidateCallingDetails {
   callHistory: CallRecord[];
 }
 
+// --- Interview Tracker Sheet Types (Dashboard, Daily Update Log, Candidate Tracker) ---
+export type TrackerSourceOption =
+  | 'Naukri'
+  | 'LinkedIn'
+  | 'Apna'
+  | 'Referrals'
+  | 'Company Website'
+  | 'Indeed'
+  | 'Newspaper AD'
+  | 'Other';
+
+export type TrackerRoundStatus = '' | 'Cleared' | 'Rejected' | 'Pending' | 'HOLD' | 'No Show';
+
+export type TrackerFinalStatus =
+  | ''
+  | 'In Pipeline (R1 Pending)'
+  | 'R1 Cleared / R2 Pending'
+  | 'R2 Cleared / Offer Pending'
+  | 'Selected'
+  | 'Joined'
+  | 'Rejected'
+  | 'Dropped/Not Interested'
+  | 'Hold'
+  | 'Pending'
+  | 'Offered Not accepted';
+
+export interface InterviewTrackerConfig {
+  id: string;
+  reportingMonth: string;
+  reportingYear: number;
+  monthlyHiringTarget: number;
+}
+
+export interface DailyUpdateLogEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  submittedBy: string;
+  callsMade: number;
+  newCvsReceived: number;
+  newCvsScreened: number;
+  srcNaukri: number;
+  srcLinkedin: number;
+  srcApna: number;
+  srcReferrals: number;
+  srcOther: number;
+  r1Done: number;
+  clearedToR2: number;
+  r2Done: number;
+  finallySelected: number;
+  remarks: string;
+}
+
+export interface CandidateTrackerEntry {
+  id: string;
+  candidateId?: string;
+  sNo: number;
+  candidateName: string;
+  positionAppliedFor: string;
+  source: TrackerSourceOption | string;
+  cvReceivedDate: string; // YYYY-MM-DD
+  r1InterviewDate: string; // YYYY-MM-DD
+  r1Status: TrackerRoundStatus | string;
+  r2InterviewDate: string; // YYYY-MM-DD
+  r2Status: TrackerRoundStatus | string;
+  finalStatus: TrackerFinalStatus | string;
+  offerJoiningDate: string; // YYYY-MM-DD
+  recruiter: string;
+  remarks: string;
+}
+
+export interface InterviewTrackerState {
+  config: InterviewTrackerConfig;
+  dailyLogs: DailyUpdateLogEntry[];
+  candidateEntries: CandidateTrackerEntry[];
+}
+
 export * from './auth';
 

@@ -1,0 +1,757 @@
+import ExcelJS from 'exceljs';
+import {
+  TrackerConfig,
+  DailyUpdateLog,
+  CandidateTrackerEntry
+} from '../models/InterviewTracker.js';
+import { ensureDBConnected, getMongoConnectionStatus } from '../config/database.js';
+import { getAllCandidatesFromStore } from '../services/candidateStore.js';
+import { mapCandidateToTrackerRow } from './exportController.js';
+import { broadcastTrackerUpdated } from '../sockets/socketHandler.js';
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+// In-memory dual-persistence fallback store
+let inMemoryConfig = {
+  id: 'default',
+  reportingMonth: MONTHS[new Date().getMonth()] || 'November',
+  reportingYear: new Date().getFullYear() || 2026,
+  monthlyHiringTarget: 10
+};
+
+let inMemoryDailyLogs = [];
+let inMemoryCandidateEntries = [];
+
+function toSafeNumber(val) {
+  const num = Number(val);
+  return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function toIsoDateOnly(val) {
+  if (!val) return '';
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
+    return val.trim();
+  }
+  const d = val instanceof Date ? val : new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatDisplayDate(isoDate) {
+  if (!isoDate) return '';
+  const d = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${d.getDate()}-${shortMonths[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`;
+}
+
+async function fetchTrackerState() {
+  try {
+    await ensureDBConnected();
+    if (getMongoConnectionStatus()) {
+      const [cfgDoc, logDocs, candDocs] = await Promise.all([
+        TrackerConfig.findOne({ id: 'default' }).lean(),
+        DailyUpdateLog.find().sort({ date: 1, createdAt: 1 }).lean(),
+        CandidateTrackerEntry.find().sort({ sNo: 1, createdAt: 1 }).lean()
+      ]);
+
+      if (cfgDoc) {
+        inMemoryConfig = {
+          id: cfgDoc.id || 'default',
+          reportingMonth: cfgDoc.reportingMonth || inMemoryConfig.reportingMonth,
+          reportingYear: cfgDoc.reportingYear || inMemoryConfig.reportingYear,
+          monthlyHiringTarget: toSafeNumber(cfgDoc.monthlyHiringTarget ?? 10)
+        };
+      }
+      if (Array.isArray(logDocs)) {
+        inMemoryDailyLogs = logDocs;
+      }
+      if (Array.isArray(candDocs)) {
+        inMemoryCandidateEntries = candDocs;
+      }
+    }
+  } catch (err) {
+    console.warn('MongoDB interview tracker fetch warning, using memory store:', err.message);
+  }
+
+  return {
+    config: inMemoryConfig,
+    dailyLogs: inMemoryDailyLogs,
+    candidateEntries: inMemoryCandidateEntries
+  };
+}
+
+// GET /api/interview-tracker
+export async function getInterviewTracker(req, res) {
+  try {
+    const state = await fetchTrackerState();
+    return res.json(state);
+  } catch (err) {
+    console.error('Error fetching interview tracker:', err.message);
+    return res.status(500).json({ error: 'Failed to load interview tracker data' });
+  }
+}
+
+// PATCH /api/interview-tracker/config
+export async function updateTrackerConfig(req, res) {
+  try {
+    const { reportingMonth, reportingYear, monthlyHiringTarget } = req.body || {};
+    const updates = {
+      id: 'default',
+      reportingMonth: reportingMonth || inMemoryConfig.reportingMonth,
+      reportingYear: reportingYear ? Number(reportingYear) : inMemoryConfig.reportingYear,
+      monthlyHiringTarget:
+        monthlyHiringTarget !== undefined
+          ? toSafeNumber(monthlyHiringTarget)
+          : inMemoryConfig.monthlyHiringTarget
+    };
+
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        const saved = await TrackerConfig.findOneAndUpdate(
+          { id: 'default' },
+          { $set: updates },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        ).lean();
+        if (saved) {
+          inMemoryConfig = {
+            id: saved.id,
+            reportingMonth: saved.reportingMonth,
+            reportingYear: saved.reportingYear,
+            monthlyHiringTarget: saved.monthlyHiringTarget
+          };
+        }
+      } else {
+        inMemoryConfig = updates;
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB tracker config persist warning:', dbErr.message);
+      inMemoryConfig = updates;
+    }
+
+    broadcastTrackerUpdated({ scope: 'config', config: inMemoryConfig });
+    return res.json({ success: true, config: inMemoryConfig });
+  } catch (err) {
+    console.error('Error updating tracker config:', err.message);
+    return res.status(500).json({ error: 'Failed to update tracker configuration' });
+  }
+}
+
+// POST /api/interview-tracker/daily-logs
+export async function createDailyLog(req, res) {
+  try {
+    const body = req.body || {};
+    const entry = {
+      id: body.id || `dlog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      date: toIsoDateOnly(body.date) || toIsoDateOnly(new Date()),
+      submittedBy: String(body.submittedBy || '').trim(),
+      callsMade: toSafeNumber(body.callsMade),
+      newCvsReceived: toSafeNumber(body.newCvsReceived),
+      newCvsScreened: toSafeNumber(body.newCvsScreened),
+      srcNaukri: toSafeNumber(body.srcNaukri),
+      srcLinkedin: toSafeNumber(body.srcLinkedin),
+      srcApna: toSafeNumber(body.srcApna),
+      srcReferrals: toSafeNumber(body.srcReferrals),
+      srcOther: toSafeNumber(body.srcOther),
+      r1Done: toSafeNumber(body.r1Done),
+      clearedToR2: toSafeNumber(body.clearedToR2),
+      r2Done: toSafeNumber(body.r2Done),
+      finallySelected: toSafeNumber(body.finallySelected),
+      remarks: String(body.remarks || '')
+    };
+
+    let savedEntry = entry;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        const doc = await DailyUpdateLog.findOneAndUpdate(
+          { id: entry.id },
+          { $set: entry },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        ).lean();
+        if (doc) savedEntry = doc;
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB daily log create warning:', dbErr.message);
+    }
+
+    inMemoryDailyLogs = [...inMemoryDailyLogs.filter((l) => l.id !== savedEntry.id), savedEntry].sort(
+      (a, b) => (a.date || '').localeCompare(b.date || '')
+    );
+
+    broadcastTrackerUpdated({ scope: 'dailyLogs', entry: savedEntry });
+    return res.status(201).json({ success: true, entry: savedEntry });
+  } catch (err) {
+    console.error('Error creating daily log:', err.message);
+    return res.status(500).json({ error: 'Failed to create daily update log' });
+  }
+}
+
+// PATCH /api/interview-tracker/daily-logs/:id
+export async function updateDailyLog(req, res) {
+  try {
+    const { id } = req.params;
+    const body = req.body || {};
+
+    const numericFields = [
+      'callsMade', 'newCvsReceived', 'newCvsScreened',
+      'srcNaukri', 'srcLinkedin', 'srcApna', 'srcReferrals', 'srcOther',
+      'r1Done', 'clearedToR2', 'r2Done', 'finallySelected'
+    ];
+
+    const updates = {};
+    if (body.date !== undefined) updates.date = toIsoDateOnly(body.date);
+    if (body.submittedBy !== undefined) updates.submittedBy = String(body.submittedBy);
+    if (body.remarks !== undefined) updates.remarks = String(body.remarks);
+    for (const field of numericFields) {
+      if (body[field] !== undefined) {
+        updates[field] = toSafeNumber(body[field]);
+      }
+    }
+
+    let updatedEntry = null;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        updatedEntry = await DailyUpdateLog.findOneAndUpdate(
+          { id },
+          { $set: updates },
+          { new: true }
+        ).lean();
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB daily log update warning:', dbErr.message);
+    }
+
+    inMemoryDailyLogs = inMemoryDailyLogs.map((l) => {
+      if (l.id !== id) return l;
+      const merged = updatedEntry || { ...l, ...updates };
+      updatedEntry = merged;
+      return merged;
+    });
+
+    if (!updatedEntry) {
+      updatedEntry = { id, ...updates };
+    }
+
+    broadcastTrackerUpdated({ scope: 'dailyLogs', entry: updatedEntry });
+    return res.json({ success: true, entry: updatedEntry });
+  } catch (err) {
+    console.error('Error updating daily log:', err.message);
+    return res.status(500).json({ error: 'Failed to update daily update log' });
+  }
+}
+
+// DELETE /api/interview-tracker/daily-logs/:id
+export async function deleteDailyLog(req, res) {
+  try {
+    const { id } = req.params;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        await DailyUpdateLog.findOneAndDelete({ id });
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB daily log delete warning:', dbErr.message);
+    }
+
+    inMemoryDailyLogs = inMemoryDailyLogs.filter((l) => l.id !== id);
+    broadcastTrackerUpdated({ scope: 'dailyLogs', deletedId: id });
+    return res.json({ success: true, id });
+  } catch (err) {
+    console.error('Error deleting daily log:', err.message);
+    return res.status(500).json({ error: 'Failed to delete daily update log' });
+  }
+}
+
+// POST /api/interview-tracker/candidates
+export async function createCandidateTrackerEntry(req, res) {
+  try {
+    const body = req.body || {};
+    if (!body.candidateName || !String(body.candidateName).trim()) {
+      return res.status(400).json({ error: 'Candidate Name is required' });
+    }
+
+    const maxSNo = inMemoryCandidateEntries.reduce((max, item) => Math.max(max, Number(item.sNo) || 0), 0);
+    const entry = {
+      id: body.id || `ctrk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      candidateId: body.candidateId || '',
+      sNo: body.sNo ? Number(body.sNo) : maxSNo + 1,
+      candidateName: String(body.candidateName).trim(),
+      positionAppliedFor: String(body.positionAppliedFor || '').trim(),
+      source: String(body.source || 'Naukri').trim(),
+      cvReceivedDate: toIsoDateOnly(body.cvReceivedDate),
+      r1InterviewDate: toIsoDateOnly(body.r1InterviewDate),
+      r1Status: String(body.r1Status || ''),
+      r2InterviewDate: toIsoDateOnly(body.r2InterviewDate),
+      r2Status: String(body.r2Status || ''),
+      finalStatus: String(body.finalStatus || ''),
+      offerJoiningDate: toIsoDateOnly(body.offerJoiningDate),
+      recruiter: String(body.recruiter || '').trim(),
+      remarks: String(body.remarks || '')
+    };
+
+    let savedEntry = entry;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        const doc = await CandidateTrackerEntry.findOneAndUpdate(
+          { id: entry.id },
+          { $set: entry },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        ).lean();
+        if (doc) savedEntry = doc;
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB candidate tracker create warning:', dbErr.message);
+    }
+
+    inMemoryCandidateEntries = [
+      ...inMemoryCandidateEntries.filter((c) => c.id !== savedEntry.id),
+      savedEntry
+    ].sort((a, b) => (a.sNo || 0) - (b.sNo || 0));
+
+    broadcastTrackerUpdated({ scope: 'candidateEntries', entry: savedEntry });
+    return res.status(201).json({ success: true, entry: savedEntry });
+  } catch (err) {
+    console.error('Error creating candidate tracker entry:', err.message);
+    return res.status(500).json({ error: 'Failed to create candidate tracker entry' });
+  }
+}
+
+// PATCH /api/interview-tracker/candidates/:id
+export async function updateCandidateTrackerEntry(req, res) {
+  try {
+    const { id } = req.params;
+    const body = req.body || {};
+
+    const stringFields = [
+      'candidateName', 'positionAppliedFor', 'source',
+      'r1Status', 'r2Status', 'finalStatus', 'recruiter', 'remarks'
+    ];
+    const dateFields = ['cvReceivedDate', 'r1InterviewDate', 'r2InterviewDate', 'offerJoiningDate'];
+
+    const updates = {};
+    for (const field of stringFields) {
+      if (body[field] !== undefined) updates[field] = String(body[field]);
+    }
+    for (const field of dateFields) {
+      if (body[field] !== undefined) updates[field] = toIsoDateOnly(body[field]);
+    }
+    if (body.sNo !== undefined) updates.sNo = Number(body.sNo) || 0;
+
+    let updatedEntry = null;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        updatedEntry = await CandidateTrackerEntry.findOneAndUpdate(
+          { id },
+          { $set: updates },
+          { new: true }
+        ).lean();
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB candidate tracker update warning:', dbErr.message);
+    }
+
+    inMemoryCandidateEntries = inMemoryCandidateEntries.map((c) => {
+      if (c.id !== id) return c;
+      const merged = updatedEntry || { ...c, ...updates };
+      updatedEntry = merged;
+      return merged;
+    });
+
+    if (!updatedEntry) {
+      updatedEntry = { id, ...updates };
+    }
+
+    broadcastTrackerUpdated({ scope: 'candidateEntries', entry: updatedEntry });
+    return res.json({ success: true, entry: updatedEntry });
+  } catch (err) {
+    console.error('Error updating candidate tracker entry:', err.message);
+    return res.status(500).json({ error: 'Failed to update candidate tracker entry' });
+  }
+}
+
+// DELETE /api/interview-tracker/candidates/:id
+export async function deleteCandidateTrackerEntry(req, res) {
+  try {
+    const { id } = req.params;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        await CandidateTrackerEntry.findOneAndDelete({ id });
+      }
+    } catch (dbErr) {
+      console.warn('MongoDB candidate tracker delete warning:', dbErr.message);
+    }
+
+    inMemoryCandidateEntries = inMemoryCandidateEntries.filter((c) => c.id !== id);
+    broadcastTrackerUpdated({ scope: 'candidateEntries', deletedId: id });
+    return res.json({ success: true, id });
+  } catch (err) {
+    console.error('Error deleting candidate tracker entry:', err.message);
+    return res.status(500).json({ error: 'Failed to delete candidate tracker entry' });
+  }
+}
+
+// POST /api/interview-tracker/candidates/sync-from-ats
+export async function syncCandidatesFromAts(req, res) {
+  try {
+    const state = await fetchTrackerState();
+    const existingByCandId = new Set(
+      state.candidateEntries.map((e) => e.candidateId).filter(Boolean)
+    );
+    const existingByName = new Set(
+      state.candidateEntries.map((e) => `${(e.candidateName || '').toLowerCase()}::${(e.positionAppliedFor || '').toLowerCase()}`)
+    );
+
+    const atsCandidates = await getAllCandidatesFromStore();
+    let maxSNo = state.candidateEntries.reduce((max, item) => Math.max(max, Number(item.sNo) || 0), 0);
+    const newlyCreated = [];
+
+    for (let i = 0; i < atsCandidates.length; i++) {
+      const cand = atsCandidates[i];
+      const mapped = mapCandidateToTrackerRow(cand, i);
+      const nameKey = `${(mapped.name || '').toLowerCase()}::${(mapped.position || '').toLowerCase()}`;
+
+      if ((cand.id && existingByCandId.has(cand.id)) || existingByName.has(nameKey)) {
+        continue;
+      }
+
+      maxSNo += 1;
+      const entry = {
+        id: `ctrk-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        candidateId: cand.id || '',
+        sNo: maxSNo,
+        candidateName: mapped.name || cand.name || 'Unnamed Candidate',
+        positionAppliedFor: mapped.position || cand.jobAppliedFor || '',
+        source: mapped.source || 'Naukri',
+        cvReceivedDate: toIsoDateOnly(mapped.cvDateObj),
+        r1InterviewDate: toIsoDateOnly(mapped.r1DateObj),
+        r1Status: mapped.r1Status || '',
+        r2InterviewDate: toIsoDateOnly(mapped.r2DateObj),
+        r2Status: mapped.r2Status || '',
+        finalStatus: mapped.finalStatus || '',
+        offerJoiningDate: toIsoDateOnly(mapped.offerDateObj),
+        recruiter: mapped.recruiter || cand.recruiterAssigned || '',
+        remarks: mapped.remarks || ''
+      };
+
+      newlyCreated.push(entry);
+      existingByName.add(nameKey);
+      if (cand.id) existingByCandId.add(cand.id);
+    }
+
+    if (newlyCreated.length > 0) {
+      try {
+        await ensureDBConnected();
+        if (getMongoConnectionStatus()) {
+          await CandidateTrackerEntry.insertMany(newlyCreated, { ordered: false });
+        }
+      } catch (dbErr) {
+        console.warn('MongoDB sync-from-ats persist warning:', dbErr.message);
+      }
+
+      inMemoryCandidateEntries = [...inMemoryCandidateEntries, ...newlyCreated].sort(
+        (a, b) => (a.sNo || 0) - (b.sNo || 0)
+      );
+      broadcastTrackerUpdated({ scope: 'candidateEntries', addedCount: newlyCreated.length });
+    }
+
+    return res.json({
+      success: true,
+      addedCount: newlyCreated.length,
+      candidateEntries: inMemoryCandidateEntries
+    });
+  } catch (err) {
+    console.error('Error syncing ATS candidates into tracker:', err.message);
+    return res.status(500).json({ error: 'Failed to sync ATS candidates' });
+  }
+}
+
+// GET /api/interview-tracker/export/excel
+export async function exportInterviewTrackerExcel(req, res) {
+  try {
+    const { config, dailyLogs, candidateEntries } = await fetchTrackerState();
+    const wb = new ExcelJS.Workbook();
+
+    const navyFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3864' } };
+    const blueHeaderFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
+    const lightGrayFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F4F8' } };
+    const whiteBoldFont = { name: 'Arial', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    const titleFont = { name: 'Arial', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+    const thinBorder = {
+      top: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+      bottom: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+      left: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+      right: { style: 'thin', color: { argb: 'FFD0D7DE' } }
+    };
+
+    // --- Calculations for Dashboard ---
+    const funnel = dailyLogs.reduce(
+      (acc, l) => {
+        acc.callsMade += toSafeNumber(l.callsMade);
+        acc.newCvsReceived += toSafeNumber(l.newCvsReceived);
+        acc.newCvsScreened += toSafeNumber(l.newCvsScreened);
+        acc.r1Done += toSafeNumber(l.r1Done);
+        acc.clearedToR2 += toSafeNumber(l.clearedToR2);
+        acc.r2Done += toSafeNumber(l.r2Done);
+        acc.finallySelected += toSafeNumber(l.finallySelected);
+        acc.naukri += toSafeNumber(l.srcNaukri);
+        acc.linkedin += toSafeNumber(l.srcLinkedin);
+        acc.apna += toSafeNumber(l.srcApna);
+        acc.referrals += toSafeNumber(l.srcReferrals);
+        acc.other += toSafeNumber(l.srcOther);
+        return acc;
+      },
+      {
+        callsMade: 0, newCvsReceived: 0, newCvsScreened: 0,
+        r1Done: 0, clearedToR2: 0, r2Done: 0, finallySelected: 0,
+        naukri: 0, linkedin: 0, apna: 0, referrals: 0, other: 0
+      }
+    );
+
+    const countStatus = (label) =>
+      candidateEntries.filter((c) => (c.finalStatus || '').trim().toLowerCase() === label.toLowerCase()).length;
+
+    const selectedCount = countStatus('Selected');
+    const joinedCount = countStatus('Joined');
+    const closedSoFar = selectedCount + joinedCount;
+    const target = toSafeNumber(config.monthlyHiringTarget || 10);
+    const stillOpen = Math.max(0, target - closedSoFar);
+    const pctAchieved = target > 0 ? `${((closedSoFar / target) * 100).toFixed(1)}%` : '0.0%';
+    const r1ToR2Conv = funnel.r1Done > 0 ? `${((funnel.clearedToR2 / funnel.r1Done) * 100).toFixed(1)}%` : '0.0%';
+    const r2ToSelConv = funnel.r2Done > 0 ? `${((funnel.finallySelected / funnel.r2Done) * 100).toFixed(1)}%` : '0.0%';
+    const totalSourceCvs = funnel.naukri + funnel.linkedin + funnel.apna + funnel.referrals + funnel.other;
+
+    // Sheet 1: Dashboard
+    const wsDash = wb.addWorksheet('Dashboard');
+    wsDash.getColumn(1).width = 34;
+    wsDash.getColumn(2).width = 18;
+    wsDash.getColumn(3).width = 4;
+    wsDash.getColumn(4).width = 24;
+    wsDash.getColumn(5).width = 16;
+
+    wsDash.mergeCells('A1:E1');
+    wsDash.getCell('A1').value = 'TALENT ACQUISITION — INTERVIEW TRACKER & HIRING STATUS';
+    wsDash.getCell('A1').font = titleFont;
+    wsDash.getCell('A1').fill = navyFill;
+    wsDash.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsDash.getRow(1).height = 28;
+
+    wsDash.mergeCells('A2:E2');
+    wsDash.getCell('A2').value = "Auto-updates from 'Daily Update Log' and 'Candidate Tracker' — refresh those sheets to keep this current";
+    wsDash.getCell('A2').font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF555555' } };
+    wsDash.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const addSection = (startRow, colStart, title, rows) => {
+      const c1 = colStart;
+      const c2 = colStart + 1;
+      wsDash.mergeCells(startRow, c1, startRow, c2);
+      const headerCell = wsDash.getCell(startRow, c1);
+      headerCell.value = title;
+      headerCell.font = whiteBoldFont;
+      headerCell.fill = blueHeaderFill;
+      headerCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      wsDash.getRow(startRow).height = 22;
+
+      rows.forEach(([label, val], idx) => {
+        const r = startRow + 1 + idx;
+        const cellA = wsDash.getCell(r, c1);
+        const cellB = wsDash.getCell(r, c2);
+        cellA.value = label;
+        cellB.value = val;
+        cellA.font = { name: 'Arial', size: 10, bold: label.startsWith('Total') || label.startsWith('%') || label.includes('Conversion') };
+        cellB.font = { name: 'Arial', size: 10, bold: true };
+        cellB.alignment = { horizontal: 'center', vertical: 'middle' };
+        cellA.border = thinBorder;
+        cellB.border = thinBorder;
+        if (label === 'Monthly Hiring Target (positions)') {
+          cellB.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
+        }
+      });
+    };
+
+    const monthIdx = MONTHS.indexOf(config.reportingMonth);
+    const daysInMonth = monthIdx >= 0 ? new Date(config.reportingYear || 2026, monthIdx + 1, 0).getDate() : 30;
+
+    addSection(4, 1, 'MONTH-TO-DATE HIRING STATUS', [
+      ['Reporting Month', `${config.reportingMonth} ${config.reportingYear}`],
+      ['Monthly Hiring Target (positions)', target],
+      ['Closed So Far (Selected/Joined)', closedSoFar],
+      ['Still Open', stillOpen],
+      ['Days Left in Month', daysInMonth],
+      ['% of Target Achieved', pctAchieved]
+    ]);
+
+    addSection(12, 1, 'INTERVIEW FUNNEL — MONTH TO DATE', [
+      ['Total Calls Made', funnel.callsMade],
+      ['New CVs Received', funnel.newCvsReceived],
+      ['New CVs Screened/Called', funnel.newCvsScreened],
+      ['R1 Interviews Done', funnel.r1Done],
+      ['Cleared to R2', funnel.clearedToR2],
+      ['R2 Interviews Done', funnel.r2Done],
+      ['Finally Selected', funnel.finallySelected],
+      ['R1 → R2 Conversion', r1ToR2Conv],
+      ['R2 → Selection Conversion', r2ToSelConv]
+    ]);
+
+    addSection(12, 4, 'NEW CVs — SOURCE SPLIT (MTD)', [
+      ['Naukri', funnel.naukri],
+      ['LinkedIn', funnel.linkedin],
+      ['Apna', funnel.apna],
+      ['Referrals', funnel.referrals],
+      ['Other', funnel.other],
+      ['Total New CVs', totalSourceCvs]
+    ]);
+
+    addSection(23, 1, 'CANDIDATE PIPELINE — CURRENT STATUS', [
+      ['In Pipeline (R1 Pending)', countStatus('In Pipeline (R1 Pending)')],
+      ['R1 Cleared / R2 Pending', countStatus('R1 Cleared / R2 Pending')],
+      ['R2 Cleared / Offer Pending', countStatus('R2 Cleared / Offer Pending')],
+      ['Selected', selectedCount],
+      ['Joined', joinedCount],
+      ['Rejected', countStatus('Rejected')],
+      ['Dropped/Not Interested', countStatus('Dropped/Not Interested')]
+    ]);
+
+    // Sheet 2: Daily Update Log
+    const wsLog = wb.addWorksheet('Daily Update Log');
+    wsLog.mergeCells('A1:O1');
+    wsLog.getCell('A1').value = 'DAILY TALENT UPDATE LOG';
+    wsLog.getCell('A1').font = titleFont;
+    wsLog.getCell('A1').fill = navyFill;
+    wsLog.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsLog.getRow(1).height = 26;
+
+    wsLog.mergeCells('A2:O2');
+    wsLog.getCell('A2').value = 'Fill in ONE row per working day. This feeds the Dashboard automatically.';
+    wsLog.getCell('A2').font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF555555' } };
+    wsLog.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    wsLog.mergeCells('F3:J3');
+    wsLog.getCell('F3').value = 'Source Split — New CVs';
+    wsLog.getCell('F3').font = whiteBoldFont;
+    wsLog.getCell('F3').fill = blueHeaderFill;
+    wsLog.getCell('F3').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const logHeaders = [
+      'Date', 'Submitted By', 'Calls Made', 'New CVs Received', 'New CVs Screened/Call',
+      'Src: Naukri', 'Src: LinkedIn', 'Src: Apna', 'Src: Referrals', 'Src: Other',
+      'R1 Done', 'Cleared to R2', 'R2 Done', 'Finally Selected', 'Remarks'
+    ];
+    const logHeaderRow = wsLog.getRow(4);
+    logHeaders.forEach((h, i) => {
+      const cell = logHeaderRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = navyFill;
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = thinBorder;
+    });
+    logHeaderRow.height = 28;
+
+    const logWidths = [13, 18, 12, 14, 16, 11, 12, 11, 13, 11, 11, 13, 11, 14, 32];
+    logWidths.forEach((w, i) => { wsLog.getColumn(i + 1).width = w; });
+
+    dailyLogs.forEach((l, idx) => {
+      const r = wsLog.getRow(5 + idx);
+      const vals = [
+        formatDisplayDate(l.date), l.submittedBy || '',
+        toSafeNumber(l.callsMade), toSafeNumber(l.newCvsReceived), toSafeNumber(l.newCvsScreened),
+        toSafeNumber(l.srcNaukri), toSafeNumber(l.srcLinkedin), toSafeNumber(l.srcApna),
+        toSafeNumber(l.srcReferrals), toSafeNumber(l.srcOther),
+        toSafeNumber(l.r1Done), toSafeNumber(l.clearedToR2), toSafeNumber(l.r2Done),
+        toSafeNumber(l.finallySelected), l.remarks || ''
+      ];
+      vals.forEach((v, ci) => {
+        const cell = r.getCell(ci + 1);
+        cell.value = v;
+        cell.font = { name: 'Arial', size: 10 };
+        cell.border = thinBorder;
+        cell.alignment = { horizontal: ci === 1 || ci === 14 ? 'left' : 'center', vertical: 'middle' };
+      });
+      r.height = 20;
+    });
+
+    // Sheet 3: Candidate Tracker
+    const wsCand = wb.addWorksheet('Candidate Tracker');
+    wsCand.mergeCells('A1:M1');
+    wsCand.getCell('A1').value = 'CANDIDATE-WISE INTERVIEW TRACKER';
+    wsCand.getCell('A1').font = titleFont;
+    wsCand.getCell('A1').fill = navyFill;
+    wsCand.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsCand.getRow(1).height = 26;
+
+    wsCand.mergeCells('A2:M2');
+    wsCand.getCell('A2').value = "One row per candidate. 'Final Status' drives the Dashboard pipeline counts — use the exact dropdown values.";
+    wsCand.getCell('A2').font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF555555' } };
+    wsCand.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const candHeaders = [
+      'S.No', 'Candidate Name', 'Position Applied For', 'Source', 'CV Received Date',
+      'R1 Interview Date', 'R1 Status', 'R2 Interview Date', 'R2 Status',
+      'Final Status', 'Offer/Joining Date', 'Recruiter', 'Remarks'
+    ];
+    const candHeaderRow = wsCand.getRow(3);
+    candHeaders.forEach((h, i) => {
+      const cell = candHeaderRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = navyFill;
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = thinBorder;
+    });
+    candHeaderRow.height = 26;
+
+    const candWidths = [7, 24, 22, 16, 15, 15, 13, 15, 13, 24, 16, 18, 30];
+    candWidths.forEach((w, i) => { wsCand.getColumn(i + 1).width = w; });
+
+    candidateEntries.forEach((c, idx) => {
+      const r = wsCand.getRow(4 + idx);
+      const vals = [
+        idx + 1,
+        c.candidateName || '',
+        c.positionAppliedFor || '',
+        c.source || '',
+        formatDisplayDate(c.cvReceivedDate),
+        formatDisplayDate(c.r1InterviewDate),
+        c.r1Status || '',
+        formatDisplayDate(c.r2InterviewDate),
+        c.r2Status || '',
+        c.finalStatus || '',
+        formatDisplayDate(c.offerJoiningDate),
+        c.recruiter || '',
+        c.remarks || ''
+      ];
+      vals.forEach((v, ci) => {
+        const cell = r.getCell(ci + 1);
+        cell.value = v;
+        cell.font = { name: 'Arial', size: 10 };
+        cell.border = thinBorder;
+        if (idx % 2 === 1) cell.fill = lightGrayFill;
+        cell.alignment = { horizontal: [1, 2, 12].includes(ci) ? 'left' : 'center', vertical: 'middle' };
+      });
+      r.height = 20;
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="Interview_Tracker_${config.reportingMonth}_${config.reportingYear}.xlsx"`
+    );
+    return res.send(buffer);
+  } catch (err) {
+    console.error('Error exporting interview tracker Excel:', err);
+    return res.status(500).json({ error: 'Failed to export Interview Tracker Excel' });
+  }
+}

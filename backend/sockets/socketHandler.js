@@ -125,3 +125,9 @@ export function broadcastUserUpdated(user) {
     ioInstance.emit('USER_UPDATED', safeUser);
   }
 }
+
+export function broadcastTrackerUpdated(payload) {
+  if (ioInstance) {
+    ioInstance.emit('INTERVIEW_TRACKER_UPDATED', payload);
+  }
+}

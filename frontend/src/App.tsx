@@ -6,6 +6,7 @@ import {
   JobsView, 
   CandidateKanban, 
   InterviewScheduler,
+  InterviewTracker,
   CallingDesk 
 } from './components/views';
 import { 
@@ -60,6 +61,8 @@ export const App: React.FC = () => {
         <main className={`flex-1 w-full mx-auto ${
           activeView === 'pipeline' 
             ? 'px-2.5 sm:px-4 md:px-6 py-2 sm:py-4 overflow-hidden flex flex-col max-w-full' 
+            : activeView === 'interview-tracker' || activeView === 'tracker'
+            ? 'px-3 sm:px-4 md:px-6 py-3 sm:py-5 overflow-y-auto max-w-full'
             : 'px-3 sm:px-4 md:px-6 py-3 sm:py-6 overflow-y-auto max-w-7xl'
         }`}>
           {(activeView === 'dashboard' || activeView === 'overview') && <MainDashboard />}
@@ -68,6 +71,7 @@ export const App: React.FC = () => {
           {activeView === 'jobs' && <JobsView />}
           {activeView === 'pipeline' && <CandidateKanban />}
           {(activeView === 'scheduler' || activeView === 'interview-scheduler') && <InterviewScheduler />}
+          {(activeView === 'interview-tracker' || activeView === 'tracker') && <InterviewTracker />}
           {(activeView === 'calling' || activeView === 'calling-desk') && <CallingDesk />}
         </main>
       </div>

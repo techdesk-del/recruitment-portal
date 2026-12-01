@@ -6,6 +6,7 @@ import {
   Briefcase, 
   Kanban, 
   CalendarDays, 
+  FileSpreadsheet,
   LogOut,
   X 
 } from 'lucide-react';
@@ -189,6 +190,26 @@ export const Sidebar: React.FC = () => {
               activeView === 'scheduler' || activeView === 'interview-scheduler' ? 'bg-blue-800/80 text-white' : 'bg-blue-50 text-blue-700'
             }`}>
               {activeInterviewsCount}
+            </span>
+          </button>
+
+          {/* Interview Tracker (Separate Dashboard / Update Log / Candidate Tracker) */}
+          <button
+            onClick={() => handleGeneralViewClick('interview-tracker')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] transition-all tracking-tight ${
+              activeView === 'interview-tracker' || activeView === 'tracker'
+                ? 'bg-[#2563eb] text-white font-medium shadow-xs'
+                : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-normal'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <FileSpreadsheet size={16} className={activeView === 'interview-tracker' || activeView === 'tracker' ? 'text-white' : 'text-indigo-600'} />
+              <span className="font-medium">Interview Tracker</span>
+            </div>
+            <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full ${
+              activeView === 'interview-tracker' || activeView === 'tracker' ? 'bg-blue-800/80 text-white' : 'bg-indigo-50 text-indigo-700'
+            }`}>
+              Sheet
             </span>
           </button>
 

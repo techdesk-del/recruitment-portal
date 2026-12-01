@@ -9,7 +9,11 @@ import {
   AuthResponse,
   LoginCredentials,
   RegisterData,
-  UserRole
+  UserRole,
+  InterviewTrackerState,
+  InterviewTrackerConfig,
+  DailyUpdateLogEntry,
+  CandidateTrackerEntry
 } from '../types';
 
 export const AUTH_TOKEN_KEY = 'urbangaon_auth_token';
@@ -381,5 +385,57 @@ export const communicationApi = {
       method: 'POST',
       body: JSON.stringify(payload)
     })
+};
+
+export const interviewTrackerApi = {
+  fetchAll: () => request<InterviewTrackerState>('/api/interview-tracker'),
+
+  updateConfig: (updates: Partial<InterviewTrackerConfig>) =>
+    request<{ success: boolean; config: InterviewTrackerConfig }>('/api/interview-tracker/config', {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    }),
+
+  createDailyLog: (entry: Partial<DailyUpdateLogEntry>) =>
+    request<{ success: boolean; entry: DailyUpdateLogEntry }>('/api/interview-tracker/daily-logs', {
+      method: 'POST',
+      body: JSON.stringify(entry)
+    }),
+
+  updateDailyLog: (id: string, updates: Partial<DailyUpdateLogEntry>) =>
+    request<{ success: boolean; entry: DailyUpdateLogEntry }>(`/api/interview-tracker/daily-logs/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    }),
+
+  deleteDailyLog: (id: string) =>
+    request<{ success: boolean; id: string }>(`/api/interview-tracker/daily-logs/${id}`, {
+      method: 'DELETE'
+    }),
+
+  createCandidateEntry: (entry: Partial<CandidateTrackerEntry>) =>
+    request<{ success: boolean; entry: CandidateTrackerEntry }>('/api/interview-tracker/candidates', {
+      method: 'POST',
+      body: JSON.stringify(entry)
+    }),
+
+  updateCandidateEntry: (id: string, updates: Partial<CandidateTrackerEntry>) =>
+    request<{ success: boolean; entry: CandidateTrackerEntry }>(`/api/interview-tracker/candidates/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    }),
+
+  deleteCandidateEntry: (id: string) =>
+    request<{ success: boolean; id: string }>(`/api/interview-tracker/candidates/${id}`, {
+      method: 'DELETE'
+    }),
+
+  syncFromAts: () =>
+    request<{ success: boolean; addedCount: number; candidateEntries: CandidateTrackerEntry[] }>(
+      '/api/interview-tracker/candidates/sync-from-ats',
+      { method: 'POST' }
+    ),
+
+  getExportExcelUrl: () => `${BASE_URL}/api/interview-tracker/export/excel`
 };
 

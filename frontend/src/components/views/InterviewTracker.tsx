@@ -13,7 +13,8 @@ import {
   Calendar,
   TrendingUp,
   Layers,
-  Database
+  Database,
+  X
 } from 'lucide-react';
 import {
   InterviewTrackerConfig,
@@ -27,6 +28,7 @@ import { interviewTrackerApi } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { useRecruitment } from '../../context/RecruitmentContext';
 import { useAuth } from '../../context/AuthContext';
+import { Pagination } from '../common';
 
 type TrackerTab = 'dashboard' | 'update-log' | 'candidate-tracker';
 
@@ -153,12 +155,21 @@ export const InterviewTracker: React.FC = () => {
   // Filters for Update Log
   const [logRecruiterFilter, setLogRecruiterFilter] = useState<string>('all');
   const [logSearch, setLogSearch] = useState<string>('');
+  const [logDateFrom, setLogDateFrom] = useState<string>('');
+  const [logDateTo, setLogDateTo] = useState<string>('');
+  const [logPage, setLogPage] = useState<number>(1);
+  const [logPageSize, setLogPageSize] = useState<number>(10);
 
   // Filters for Candidate Tracker
   const [candSearch, setCandSearch] = useState<string>('');
   const [candSourceFilter, setCandSourceFilter] = useState<string>('all');
   const [candStatusFilter, setCandStatusFilter] = useState<string>('all');
   const [candRecruiterFilter, setCandRecruiterFilter] = useState<string>('all');
+  const [candDateField, setCandDateField] = useState<'cvReceivedDate' | 'r1InterviewDate' | 'r2InterviewDate' | 'offerJoiningDate'>('cvReceivedDate');
+  const [candDateFrom, setCandDateFrom] = useState<string>('');
+  const [candDateTo, setCandDateTo] = useState<string>('');
+  const [candPage, setCandPage] = useState<number>(1);
+  const [candPageSize, setCandPageSize] = useState<number>(10);
 
   // Inline quick-add row state for Candidate Tracker
   const [isAddingCandidate, setIsAddingCandidate] = useState(false);
@@ -571,6 +582,8 @@ export const InterviewTracker: React.FC = () => {
   const filteredDailyLogs = useMemo(() => {
     return dailyLogs.filter((l) => {
       if (filterByReportingMonth && !matchesSelectedMonth(l.date)) return false;
+      if (logDateFrom && (!l.date || l.date < logDateFrom)) return false;
+      if (logDateTo && (!l.date || l.date > logDateTo)) return false;
       if (logRecruiterFilter !== 'all' && l.submittedBy !== logRecruiterFilter) return false;
       if (logSearch.trim()) {
         const q = logSearch.toLowerCase();
@@ -582,7 +595,18 @@ export const InterviewTracker: React.FC = () => {
       }
       return true;
     });
-  }, [dailyLogs, filterByReportingMonth, matchesSelectedMonth, logRecruiterFilter, logSearch]);
+  }, [dailyLogs, filterByReportingMonth, matchesSelectedMonth, logDateFrom, logDateTo, logRecruiterFilter, logSearch]);
+
+  const logTotalPages = Math.max(1, Math.ceil(filteredDailyLogs.length / logPageSize));
+  const safeLogPage = Math.min(Math.max(1, logPage), logTotalPages);
+  const paginatedDailyLogs = useMemo(() => {
+    const start = (safeLogPage - 1) * logPageSize;
+    return filteredDailyLogs.slice(start, start + logPageSize);
+  }, [filteredDailyLogs, safeLogPage, logPageSize]);
+
+  useEffect(() => {
+    setLogPage(1);
+  }, [filterByReportingMonth, logDateFrom, logDateTo, logRecruiterFilter, logSearch]);
 
   // Totals row for Daily Update Log table
   const filteredLogTotals = useMemo(() => {
@@ -625,6 +649,12 @@ export const InterviewTracker: React.FC = () => {
       if (filterByReportingMonth && !matchesSelectedMonth(c.cvReceivedDate || c.r1InterviewDate)) {
         return false;
       }
+      if (candDateFrom || candDateTo) {
+        const targetDate = c[candDateField] || '';
+        if (!targetDate) return false;
+        if (candDateFrom && targetDate < candDateFrom) return false;
+        if (candDateTo && targetDate > candDateTo) return false;
+      }
       if (candSourceFilter !== 'all' && c.source !== candSourceFilter) return false;
       if (candStatusFilter !== 'all' && (c.finalStatus || '') !== candStatusFilter) return false;
       if (candRecruiterFilter !== 'all' && c.recruiter !== candRecruiterFilter) return false;
@@ -644,11 +674,25 @@ export const InterviewTracker: React.FC = () => {
     candidateEntries,
     filterByReportingMonth,
     matchesSelectedMonth,
+    candDateField,
+    candDateFrom,
+    candDateTo,
     candSourceFilter,
     candStatusFilter,
     candRecruiterFilter,
     candSearch
   ]);
+
+  const candTotalPages = Math.max(1, Math.ceil(filteredCandidates.length / candPageSize));
+  const safeCandPage = Math.min(Math.max(1, candPage), candTotalPages);
+  const paginatedCandidates = useMemo(() => {
+    const start = (safeCandPage - 1) * candPageSize;
+    return filteredCandidates.slice(start, start + candPageSize);
+  }, [filteredCandidates, safeCandPage, candPageSize]);
+
+  useEffect(() => {
+    setCandPage(1);
+  }, [filterByReportingMonth, candDateField, candDateFrom, candDateTo, candSourceFilter, candStatusFilter, candRecruiterFilter, candSearch]);
 
   const sourceSplitRows = [
     { label: 'Naukri', count: dashboardMetrics.funnel.srcNaukri, color: 'bg-blue-600' },
@@ -1068,6 +1112,41 @@ export const InterviewTracker: React.FC = () => {
                     ))}
                   </select>
 
+                  {/* Date Range Filter */}
+                  <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2 py-1">
+                    <Calendar size={12} className="text-slate-400 shrink-0" />
+                    <input
+                      type="date"
+                      value={logDateFrom}
+                      onChange={(e) => setLogDateFrom(e.target.value)}
+                      title="From Date"
+                      aria-label="Log From Date"
+                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                    />
+                    <span className="text-slate-400 text-[11px]">to</span>
+                    <input
+                      type="date"
+                      value={logDateTo}
+                      onChange={(e) => setLogDateTo(e.target.value)}
+                      title="To Date"
+                      aria-label="Log To Date"
+                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                    />
+                    {(logDateFrom || logDateTo) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogDateFrom('');
+                          setLogDateTo('');
+                        }}
+                        title="Clear date filter"
+                        className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+
                   <button
                     onClick={handleAddDailyLog}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
@@ -1134,7 +1213,7 @@ export const InterviewTracker: React.FC = () => {
                         </td>
                       </tr>
                     ) : (
-                      filteredDailyLogs.map((row) => (
+                      paginatedDailyLogs.map((row) => (
                         <tr key={row.id} className="hover:bg-blue-50/30 transition-colors">
                           <td className="p-1 border-r border-slate-200/70">
                             <input
@@ -1235,6 +1314,18 @@ export const InterviewTracker: React.FC = () => {
                   )}
                 </table>
               </div>
+
+              {filteredDailyLogs.length > 0 && (
+                <Pagination
+                  currentPage={safeLogPage}
+                  totalItems={filteredDailyLogs.length}
+                  pageSize={logPageSize}
+                  onPageChange={setLogPage}
+                  onPageSizeChange={setLogPageSize}
+                  pageSizeOptions={[10, 20, 50, 100]}
+                  itemLabel="logs"
+                />
+              )}
             </div>
           )}
 
@@ -1325,6 +1416,57 @@ export const InterviewTracker: React.FC = () => {
                       <option key={r} value={r}>{r}</option>
                     ))}
                   </select>
+
+                  {/* Date Filter Option */}
+                  <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2 py-1">
+                    <Calendar size={12} className="text-slate-400 shrink-0" />
+                    <select
+                      value={candDateField}
+                      onChange={(e) =>
+                        setCandDateField(
+                          e.target.value as 'cvReceivedDate' | 'r1InterviewDate' | 'r2InterviewDate' | 'offerJoiningDate'
+                        )
+                      }
+                      aria-label="Filter by date field"
+                      className="text-xs font-medium text-slate-700 bg-transparent pr-1 focus:outline-none cursor-pointer"
+                    >
+                      <option value="cvReceivedDate">CV Received Date</option>
+                      <option value="r1InterviewDate">R1 Interview Date</option>
+                      <option value="r2InterviewDate">R2 Interview Date</option>
+                      <option value="offerJoiningDate">Offer/Joining Date</option>
+                    </select>
+                    <span className="text-slate-300">|</span>
+                    <input
+                      type="date"
+                      value={candDateFrom}
+                      onChange={(e) => setCandDateFrom(e.target.value)}
+                      title="From Date"
+                      aria-label="Candidate From Date"
+                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                    />
+                    <span className="text-slate-400 text-[11px]">to</span>
+                    <input
+                      type="date"
+                      value={candDateTo}
+                      onChange={(e) => setCandDateTo(e.target.value)}
+                      title="To Date"
+                      aria-label="Candidate To Date"
+                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                    />
+                    {(candDateFrom || candDateTo) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCandDateFrom('');
+                          setCandDateTo('');
+                        }}
+                        title="Clear date filter"
+                        className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Quick Add Candidate Form */}
@@ -1459,11 +1601,11 @@ export const InterviewTracker: React.FC = () => {
                         </td>
                       </tr>
                     ) : (
-                      filteredCandidates.map((row, idx) => (
+                      paginatedCandidates.map((row, idx) => (
                         <tr key={row.id} className="hover:bg-blue-50/25 transition-colors">
                           {/* 1. S.No */}
                           <td className="p-1.5 border-r border-slate-200/70 text-center font-semibold text-slate-500">
-                            {idx + 1}
+                            {(safeCandPage - 1) * candPageSize + idx + 1}
                           </td>
 
                           {/* 2. Candidate Name */}
@@ -1645,6 +1787,18 @@ export const InterviewTracker: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+
+              {filteredCandidates.length > 0 && (
+                <Pagination
+                  currentPage={safeCandPage}
+                  totalItems={filteredCandidates.length}
+                  pageSize={candPageSize}
+                  onPageChange={setCandPage}
+                  onPageSizeChange={setCandPageSize}
+                  pageSizeOptions={[10, 20, 50, 100]}
+                  itemLabel="candidates"
+                />
+              )}
             </div>
           )}
         </>

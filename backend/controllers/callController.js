@@ -117,7 +117,8 @@ export async function createCall(req, res) {
 export async function deleteCall(req, res) {
   const { id } = req.params;
   try {
-    if (getMongoConnectionStatus()) {
+    const isConnected = await ensureDBConnected();
+    if (isConnected || getMongoConnectionStatus()) {
       await CallRecord.findOneAndDelete({ id });
     }
     broadcastCallRecordDeleted(id);

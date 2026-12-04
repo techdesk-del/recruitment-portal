@@ -27,7 +27,6 @@ import {
 import { interviewTrackerApi } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { useRecruitment } from '../../context/RecruitmentContext';
-import { useAuth } from '../../context/AuthContext';
 import { Pagination } from '../common';
 
 type TrackerTab = 'dashboard' | 'update-log' | 'candidate-tracker';
@@ -65,17 +64,13 @@ const FINAL_STATUS_OPTIONS: TrackerFinalStatus[] = [
   'Selected',
   'Joined',
   'Rejected',
-  'Dropped/Not Interested',
+  'Not Interested',
   'Hold',
   'Pending',
   'Offered Not accepted'
 ];
 
-const DEFAULT_RECRUITERS = [
-  'Satyaveer Singh',
-  'Kanchan Jain',
-  'Sharmila Yadav'
-];
+const DEFAULT_RECRUITERS = ['Satyaveer Singh'];
 
 const LOCAL_STORAGE_KEY = 'urbangaon_interview_tracker_v1';
 
@@ -100,7 +95,7 @@ const getFinalStatusBadgeClass = (status: string): string => {
       return 'bg-teal-100 text-teal-800 border-teal-200 font-semibold';
     case 'Rejected':
       return 'bg-rose-100 text-rose-700 border-rose-200 font-semibold';
-    case 'Dropped/Not Interested':
+    case 'Not Interested':
     case 'Offered Not accepted':
       return 'bg-orange-50 text-orange-700 border-orange-200 font-medium';
     case 'In Pipeline (R1 Pending)':
@@ -136,7 +131,6 @@ const getRoundStatusBadgeClass = (status: string): string => {
 
 export const InterviewTracker: React.FC = () => {
   const { showToast, jobs } = useRecruitment();
-  const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState<TrackerTab>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
@@ -184,7 +178,7 @@ export const InterviewTracker: React.FC = () => {
     r2Status: '',
     finalStatus: 'In Pipeline (R1 Pending)',
     offerJoiningDate: '',
-    recruiter: user?.name || 'Satyaveer Singh',
+    recruiter: 'Satyaveer Singh',
     remarks: ''
   });
 
@@ -248,18 +242,8 @@ export const InterviewTracker: React.FC = () => {
     };
   }, [loadTrackerData]);
 
-  // All known recruiter names for dropdowns
-  const recruiterOptions = useMemo(() => {
-    const set = new Set<string>(DEFAULT_RECRUITERS);
-    if (user?.name) set.add(user.name);
-    dailyLogs.forEach((l) => {
-      if (l.submittedBy?.trim()) set.add(l.submittedBy.trim());
-    });
-    candidateEntries.forEach((c) => {
-      if (c.recruiter?.trim()) set.add(c.recruiter.trim());
-    });
-    return Array.from(set);
-  }, [dailyLogs, candidateEntries, user?.name]);
+  // Recruiter options (Satyaveer Singh only)
+  const recruiterOptions = DEFAULT_RECRUITERS;
 
   // Position suggestions from open jobs + existing entries
   const positionOptions = useMemo(() => {
@@ -352,7 +336,7 @@ export const InterviewTracker: React.FC = () => {
       selected: countFinalStatus('Selected'),
       joined: countFinalStatus('Joined'),
       rejected: countFinalStatus('Rejected'),
-      dropped: countFinalStatus('Dropped/Not Interested'),
+      dropped: countFinalStatus('Not Interested'),
       hold: countFinalStatus('Hold'),
       pending: countFinalStatus('Pending'),
       offeredNotAccepted: countFinalStatus('Offered Not accepted')
@@ -409,7 +393,7 @@ export const InterviewTracker: React.FC = () => {
     const draft: DailyUpdateLogEntry = {
       id: `dlog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: getTodayIso(),
-      submittedBy: user?.name || 'Satyaveer Singh',
+      submittedBy: 'Satyaveer Singh',
       callsMade: 0,
       newCvsReceived: 0,
       newCvsScreened: 0,
@@ -506,7 +490,7 @@ export const InterviewTracker: React.FC = () => {
       r2Status: '',
       finalStatus: 'In Pipeline (R1 Pending)',
       offerJoiningDate: '',
-      recruiter: user?.name || 'Satyaveer Singh',
+      recruiter: 'Satyaveer Singh',
       remarks: ''
     });
 
@@ -1035,7 +1019,7 @@ export const InterviewTracker: React.FC = () => {
                       { label: 'Selected', count: dashboardMetrics.pipeline.selected, tone: 'text-emerald-700' },
                       { label: 'Joined', count: dashboardMetrics.pipeline.joined, tone: 'text-teal-700' },
                       { label: 'Rejected', count: dashboardMetrics.pipeline.rejected, tone: 'text-rose-700' },
-                      { label: 'Dropped/Not Interested', count: dashboardMetrics.pipeline.dropped, tone: 'text-slate-600' }
+                      { label: 'Not Interested', count: dashboardMetrics.pipeline.dropped, tone: 'text-slate-600' }
                     ].map((row) => (
                       <div key={row.label} className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
                         <div className="col-span-9 font-medium text-slate-700">{row.label}</div>

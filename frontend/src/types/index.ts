@@ -339,7 +339,7 @@ export type TrackerFinalStatus =
   | 'Selected'
   | 'Joined'
   | 'Rejected'
-  | 'Dropped/Not Interested'
+  | 'Not Interested'
   | 'Hold'
   | 'Pending'
   | 'Offered Not accepted';

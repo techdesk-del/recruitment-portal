@@ -117,7 +117,8 @@ export async function updateInterview(req, res) {
   const { id } = req.params;
   const updates = req.body;
   try {
-    if (getMongoConnectionStatus()) {
+    const isConnected = await ensureDBConnected();
+    if (isConnected || getMongoConnectionStatus()) {
       const updated = await Interview.findOneAndUpdate(
         { id },
         { $set: { ...updates, updatedAt: new Date().toISOString() } },
@@ -137,7 +138,8 @@ export async function updateInterview(req, res) {
 export async function deleteInterview(req, res) {
   const { id } = req.params;
   try {
-    if (getMongoConnectionStatus()) {
+    const isConnected = await ensureDBConnected();
+    if (isConnected || getMongoConnectionStatus()) {
       await Interview.findOneAndDelete({ id });
     }
     broadcastInterviewDeleted(id);

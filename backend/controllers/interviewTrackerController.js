@@ -279,7 +279,15 @@ export async function createCandidateTrackerEntry(req, res) {
       return res.status(400).json({ error: 'Candidate Name is required' });
     }
 
-    const maxSNo = inMemoryCandidateEntries.reduce((max, item) => Math.max(max, Number(item.sNo) || 0), 0);
+    let maxSNo = inMemoryCandidateEntries.reduce((max, item) => Math.max(max, Number(item.sNo) || 0), 0);
+    await ensureDBConnected();
+    if (getMongoConnectionStatus()) {
+      const topDoc = await CandidateTrackerEntry.findOne().sort({ sNo: -1 }).select('sNo').lean();
+      if (topDoc && Number(topDoc.sNo) > maxSNo) {
+        maxSNo = Number(topDoc.sNo);
+      }
+    }
+
     const entry = {
       id: body.id || `ctrk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       candidateId: body.candidateId || '',
@@ -620,7 +628,7 @@ export async function exportInterviewTrackerExcel(req, res) {
       ['Selected', selectedCount],
       ['Joined', joinedCount],
       ['Rejected', countStatus('Rejected')],
-      ['Dropped/Not Interested', countStatus('Dropped/Not Interested')]
+      ['Not Interested', countStatus('Not Interested')]
     ]);
 
     // Sheet 2: Daily Update Log

@@ -21,7 +21,16 @@ dotenv.config();
 const LOCAL_URI = process.env.LOCAL_MONGODB_URI || 'mongodb://127.0.0.1:27017/recruitment_dashboard';
 const CLOUD_URI = process.env.CLOUD_MONGODB_URI || process.env.MONGODB_URI;
 
-const COLLECTIONS = ['candidates', 'jobs', 'interviews', 'callrecords', 'users'];
+const COLLECTIONS = [
+  'candidates',
+  'jobs',
+  'interviews',
+  'callrecords',
+  'users',
+  'trackerconfigs',
+  'dailyupdatelogs',
+  'candidatetrackerentries'
+];
 
 let localConn = null;
 let cloudConn = null;
@@ -89,7 +98,8 @@ async function performDeltaSync() {
         const localDoc = await localColl.findOne(query);
 
         if (!localDoc) {
-          await localColl.insertOne(doc);
+          const { _id, ...cleanDoc } = doc;
+          await localColl.updateOne(query, { $set: cleanDoc }, { upsert: true });
         } else {
           const cloudTime = new Date(doc.updatedAt || doc.lastUpdatedDate || 0).getTime();
           const localTime = new Date(localDoc.updatedAt || localDoc.lastUpdatedDate || 0).getTime();
@@ -107,7 +117,8 @@ async function performDeltaSync() {
         const cloudDoc = await cloudColl.findOne(query);
 
         if (!cloudDoc) {
-          await cloudColl.insertOne(doc);
+          const { _id, ...cleanDoc } = doc;
+          await cloudColl.updateOne(query, { $set: cleanDoc }, { upsert: true });
         } else {
           const localTime = new Date(doc.updatedAt || doc.lastUpdatedDate || 0).getTime();
           const cloudTime = new Date(cloudDoc.updatedAt || cloudDoc.lastUpdatedDate || 0).getTime();

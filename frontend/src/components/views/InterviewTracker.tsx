@@ -56,6 +56,15 @@ const ROUND_STATUS_OPTIONS: TrackerRoundStatus[] = [
   'No Show'
 ];
 
+const R2_STATUS_OPTIONS: TrackerRoundStatus[] = [
+  '',
+  'Cleared',
+  'Rejected',
+  'Pending',
+  'HOLD',
+  'Not Interested'
+];
+
 const FINAL_STATUS_OPTIONS: TrackerFinalStatus[] = [
   '',
   'In Pipeline (R1 Pending)',
@@ -123,6 +132,7 @@ const getRoundStatusBadgeClass = (status: string): string => {
     case 'Pending':
       return 'bg-sky-50 text-sky-700 border-sky-200 font-medium';
     case 'No Show':
+    case 'Not Interested':
       return 'bg-slate-100 text-slate-600 border-slate-200 font-medium';
     default:
       return 'bg-white text-slate-400 border-slate-200';
@@ -728,11 +738,10 @@ export const InterviewTracker: React.FC = () => {
           <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
             <button
               onClick={() => setActiveTab('dashboard')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'dashboard'
-                  ? 'bg-[#2563eb] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'dashboard'
+                ? 'bg-[#2563eb] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
             >
               <BarChart3 size={14} />
               <span>Dashboard</span>
@@ -740,18 +749,16 @@ export const InterviewTracker: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('update-log')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'update-log'
-                  ? 'bg-[#2563eb] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'update-log'
+                ? 'bg-[#2563eb] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
             >
               <ClipboardList size={14} />
               <span>Daily Update Log</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                  activeTab === 'update-log' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
+                className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'update-log' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
               >
                 {dailyLogs.length}
               </span>
@@ -759,18 +766,16 @@ export const InterviewTracker: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('candidate-tracker')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'candidate-tracker'
-                  ? 'bg-[#2563eb] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'candidate-tracker'
+                ? 'bg-[#2563eb] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
             >
               <Users size={14} />
               <span>Candidate Tracker</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                  activeTab === 'candidate-tracker' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
+                className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'candidate-tracker' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
               >
                 {candidateEntries.length}
               </span>
@@ -927,21 +932,19 @@ export const InterviewTracker: React.FC = () => {
                     ].map((row) => (
                       <div
                         key={row.label}
-                        className={`grid grid-cols-12 items-center px-4 py-2.5 ${
-                          row.isPct ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'
-                        }`}
+                        className={`grid grid-cols-12 items-center px-4 py-2.5 ${row.isPct ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'
+                          }`}
                       >
                         <div className={`col-span-8 ${row.isPct || row.highlight ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
                           {row.label}
                         </div>
                         <div
-                          className={`col-span-4 text-right pr-2 font-bold text-sm ${
-                            row.highlight
-                              ? 'text-emerald-700'
-                              : row.isPct
+                          className={`col-span-4 text-right pr-2 font-bold text-sm ${row.highlight
+                            ? 'text-emerald-700'
+                            : row.isPct
                               ? 'text-blue-700'
                               : 'text-slate-800'
-                          }`}
+                            }`}
                         >
                           {row.value}
                         </div>
@@ -1034,24 +1037,24 @@ export const InterviewTracker: React.FC = () => {
                   {(dashboardMetrics.pipeline.hold > 0 ||
                     dashboardMetrics.pipeline.pending > 0 ||
                     dashboardMetrics.pipeline.offeredNotAccepted > 0) && (
-                    <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap gap-2 text-[11px]">
-                      {dashboardMetrics.pipeline.hold > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
-                          Hold: {dashboardMetrics.pipeline.hold}
-                        </span>
-                      )}
-                      {dashboardMetrics.pipeline.pending > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
-                          Pending: {dashboardMetrics.pipeline.pending}
-                        </span>
-                      )}
-                      {dashboardMetrics.pipeline.offeredNotAccepted > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 font-medium">
-                          Offered Not Accepted: {dashboardMetrics.pipeline.offeredNotAccepted}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                      <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap gap-2 text-[11px]">
+                        {dashboardMetrics.pipeline.hold > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
+                            Hold: {dashboardMetrics.pipeline.hold}
+                          </span>
+                        )}
+                        {dashboardMetrics.pipeline.pending > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
+                            Pending: {dashboardMetrics.pipeline.pending}
+                          </span>
+                        )}
+                        {dashboardMetrics.pipeline.offeredNotAccepted > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 font-medium">
+                            Offered Not Accepted: {dashboardMetrics.pipeline.offeredNotAccepted}
+                          </span>
+                        )}
+                      </div>
+                    )}
                 </div>
               </div>
             </div>
@@ -1235,9 +1238,8 @@ export const InterviewTracker: React.FC = () => {
                           ).map((field) => (
                             <td
                               key={field}
-                              className={`p-1 border-r border-slate-200/70 ${
-                                field.startsWith('src') ? 'bg-blue-50/20' : ''
-                              }`}
+                              className={`p-1 border-r border-slate-200/70 ${field.startsWith('src') ? 'bg-blue-50/20' : ''
+                                }`}
                             >
                               <input
                                 type="number"
@@ -1693,9 +1695,11 @@ export const InterviewTracker: React.FC = () => {
                                 row.r2Status || ''
                               )}`}
                             >
-                              {ROUND_STATUS_OPTIONS.map((st) => (
-                                <option key={st || 'blank'} value={st}>{st || '—'}</option>
-                              ))}
+                                {
+                                  R2_STATUS_OPTIONS.map((st) => (
+                                    <option key={st || 'blank'} value={st}>{st || '—'}</option>
+                                  ))
+                                }
                             </select>
                           </td>
 

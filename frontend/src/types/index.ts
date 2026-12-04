@@ -1,14 +1,14 @@
 export type CandidateSource = 'naukri' | 'linkedin' | 'indeed' | 'apna' | 'urbangaon' | 'internshala' | 'referral' | 'newspaper' | 'other';
 
-export type CandidateStatus = 
-  | 'applied' 
-  | 'screening' 
-  | 'shortlisted' 
-  | 'interview_r1' 
-  | 'interview_r2' 
-  | 'offered' 
+export type CandidateStatus =
+  | 'applied'
+  | 'screening'
+  | 'shortlisted'
+  | 'interview_r1'
+  | 'interview_r2'
+  | 'offered'
   | 'offer_accepted'
-  | 'joined' 
+  | 'joined'
   | 'rejected';
 
 export interface WorkExperience {
@@ -50,7 +50,7 @@ export interface DetailedInterviewEvaluation {
   department: string;
   currentSalary: string;
   expectedSalary: string;
-  
+
   // 6 Questions from 2025/HRD/EF/Version-1
   coreValues: EvaluationCriteriaRating;
   personality: EvaluationCriteriaRating;
@@ -206,7 +206,7 @@ export interface ToastMessage {
   timestamp: string;
 }
 
-export type InterviewRoundType = 
+export type InterviewRoundType =
   | 'Round 1: Screening / Technical'
   | 'Round 2: System Design & Coding'
   | 'Round 2: Leadership / Final Evaluation'
@@ -329,7 +329,7 @@ export type TrackerSourceOption =
   | 'Newspaper AD'
   | 'Other';
 
-export type TrackerRoundStatus = '' | 'Cleared' | 'Rejected' | 'Pending' | 'HOLD' | 'No Show';
+export type TrackerRoundStatus = '' | 'Cleared' | 'Rejected' | 'Pending' | 'HOLD' | 'No Show' | 'Not Interested';
 
 export type TrackerFinalStatus =
   | ''

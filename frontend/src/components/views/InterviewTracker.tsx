@@ -173,13 +173,12 @@ const DiagonalRatioBox: React.FC<DiagonalRatioBoxProps> = ({
 
   return (
     <div
-      className={`relative mx-auto w-[96px] h-[44px] rounded-lg border overflow-hidden select-none transition-colors ${
-        exceedsTotal
+      className={`relative mx-auto w-[96px] h-[44px] rounded-lg border overflow-hidden select-none transition-colors ${exceedsTotal
           ? 'border-amber-400 bg-amber-50/30'
           : isTotalsRow
-          ? 'border-slate-300 bg-white shadow-2xs'
-          : 'border-slate-300/90 bg-white hover:border-blue-400'
-      }`}
+            ? 'border-slate-300 bg-white shadow-2xs'
+            : 'border-slate-300/90 bg-white hover:border-blue-400'
+        }`}
     >
       {/* Diagonal divider from bottom-left to top-right */}
       <svg
@@ -368,16 +367,16 @@ export const InterviewTracker: React.FC = () => {
           ...l,
           shortlistedCandidates: Array.isArray(l.shortlistedCandidates)
             ? l.shortlistedCandidates.map((s) => ({
-                ...s,
-                resumeFileData:
-                  s.resumeCvId || (s.resumeFileData && s.resumeFileData.length > 150_000)
-                    ? ''
-                    : s.resumeFileData,
-                photoData:
-                  s.photoId || (s.photoData && s.photoData.length > 150_000)
-                    ? ''
-                    : s.photoData
-              }))
+              ...s,
+              resumeFileData:
+                s.resumeCvId || (s.resumeFileData && s.resumeFileData.length > 150_000)
+                  ? ''
+                  : s.resumeFileData,
+              photoData:
+                s.photoId || (s.photoData && s.photoData.length > 150_000)
+                  ? ''
+                  : s.photoData
+            }))
             : []
         }));
         const lightweightCands = nextCands.map((c) => ({
@@ -832,6 +831,7 @@ export const InterviewTracker: React.FC = () => {
     });
 
     candidateEntries
+      .filter((c) => !c.hiddenFromShortlist)
       .filter((c) => ['Selected', 'Joined', 'R2 Cleared / Offer Pending'].includes((c.finalStatus || '').trim()))
       .forEach((c) => {
         const key = (c.candidateName || '').trim().toLowerCase();
@@ -853,6 +853,7 @@ export const InterviewTracker: React.FC = () => {
           photoUrl: c.photoUrl || '',
           photoFileName: c.photoFileName || '',
           photoData: c.photoData || '',
+          decisionStatus: c.decisionStatus || '',
           evaluationGdriveUrl: c.evaluationGdriveUrl || '',
           evaluationFormData: c.evaluationFormData,
           sourceType: 'candidateTracker',
@@ -1049,12 +1050,12 @@ export const InterviewTracker: React.FC = () => {
           const nextList = list.map((x) =>
             x.id === item.id
               ? {
-                  ...x,
-                  resumeCvId: uploadRes.cvId || '',
-                  resumeUrl: uploadRes.resumeUrl || '',
-                  resumeFileName: uploadRes.fileName,
-                  resumeFileData: uploadRes.fallbackDataUrl || ''
-                }
+                ...x,
+                resumeCvId: uploadRes.cvId || '',
+                resumeUrl: uploadRes.resumeUrl || '',
+                resumeFileName: uploadRes.fileName,
+                resumeFileData: uploadRes.fallbackDataUrl || ''
+              }
               : x
           );
           const ok = await persistRowShortlistedList(item.logId, nextList);
@@ -1124,12 +1125,12 @@ export const InterviewTracker: React.FC = () => {
           const nextList = list.map((x) =>
             x.id === item.id
               ? {
-                  ...x,
-                  photoId: uploadRes.photoId || '',
-                  photoUrl: uploadRes.photoUrl || '',
-                  photoFileName: uploadRes.fileName,
-                  photoData: uploadRes.fallbackDataUrl || ''
-                }
+                ...x,
+                photoId: uploadRes.photoId || '',
+                photoUrl: uploadRes.photoUrl || '',
+                photoFileName: uploadRes.fileName,
+                photoData: uploadRes.fallbackDataUrl || ''
+              }
               : x
           );
           const ok = await persistRowShortlistedList(item.logId, nextList);
@@ -1303,6 +1304,90 @@ export const InterviewTracker: React.FC = () => {
     showToast('info', 'No CV Uploaded Yet', 'Click Upload CV to manually upload this candidate’s resume.');
   };
 
+  const handleDecisionChange = async (
+    item: (typeof modalShortlistedItems)[number],
+    nextDecision: '' | 'Selected' | 'Rejected'
+  ) => {
+    if (item.sourceType === 'dailyLog' && item.logId) {
+      const row = dailyLogs.find((l) => l.id === item.logId);
+      const list = Array.isArray(row?.shortlistedCandidates) ? row.shortlistedCandidates : [];
+      const nextList = list.map((x) => (x.id === item.id ? { ...x, decisionStatus: nextDecision } : x));
+      const ok = await persistRowShortlistedList(item.logId, nextList);
+      if (ok) {
+        showToast(
+          nextDecision === 'Rejected' ? 'warning' : 'success',
+          'Decision Saved',
+          `${item.name} marked as ${nextDecision || 'Pending'} and synced to MongoDB.`
+        );
+      }
+      return;
+    }
+    if (item.sourceType === 'candidateTracker' && item.trackerId) {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current += 1;
+      setIsSavingDb(true);
+      const nextEntries = candidateEntries.map((c) =>
+        c.id === item.trackerId ? { ...c, decisionStatus: nextDecision } : c
+      );
+      setCandidateEntries(nextEntries);
+      saveLocalCache(config, dailyLogs, nextEntries);
+      try {
+        const res = await interviewTrackerApi.updateCandidateEntry(item.trackerId, { decisionStatus: nextDecision });
+        if (res?.entry) {
+          setCandidateEntries((prev) => {
+            const synced = prev.map((c) => (c.id === item.trackerId ? res.entry : c));
+            saveLocalCache(config, dailyLogs, synced);
+            return synced;
+          });
+        }
+        setDbConnected(true);
+        showToast(
+          nextDecision === 'Rejected' ? 'warning' : 'success',
+          'Decision Saved',
+          `${item.name} marked as ${nextDecision || 'Pending'} and synced to MongoDB.`
+        );
+      } catch (err: any) {
+        showToast('error', 'Decision Sync Failed', err?.message || 'Could not save decision to MongoDB.');
+      } finally {
+        lastLocalEditAtRef.current = Date.now();
+        inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+        if (inFlightSavesRef.current === 0) setIsSavingDb(false);
+      }
+    }
+  };
+
+  const handleHideTrackerFromShortlist = async (trackerId: string, name: string) => {
+    if (!window.confirm(`Remove ${name} from Shortlisted list? (Candidate Tracker record is kept.)`)) return;
+    lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
+    const nextEntries = candidateEntries.map((c) =>
+      c.id === trackerId ? { ...c, hiddenFromShortlist: true } : c
+    );
+    setCandidateEntries(nextEntries);
+    saveLocalCache(config, dailyLogs, nextEntries);
+    try {
+      const res = await interviewTrackerApi.updateCandidateEntry(trackerId, { hiddenFromShortlist: true });
+      if (res?.entry) {
+        setCandidateEntries((prev) => {
+          const synced = prev.map((c) => (c.id === trackerId ? res.entry : c));
+          saveLocalCache(config, dailyLogs, synced);
+          return synced;
+        });
+      }
+      setDbConnected(true);
+      showToast('info', 'Removed from Shortlist', `${name} removed from Shortlisted list.`);
+    } catch (err: any) {
+      setCandidateEntries(candidateEntries);
+      saveLocalCache(config, dailyLogs, candidateEntries);
+      showToast('error', 'Remove Failed', err?.message || 'Could not update MongoDB.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
+    }
+  };
+
   const handleOpenEvaluationForm = (item: (typeof modalShortlistedItems)[number]) => {
     setActiveEvalTarget({
       id: item.id,
@@ -1326,13 +1411,13 @@ export const InterviewTracker: React.FC = () => {
       const nextList = list.map((x) =>
         x.id === activeEvalTarget.id
           ? {
-              ...x,
-              name: formData.candidateName || x.name,
-              position: formData.positionAppliedFor || x.position,
-              phone: formData.contactNumber || x.phone,
-              email: formData.emailId || x.email,
-              evaluationFormData: formData
-            }
+            ...x,
+            name: formData.candidateName || x.name,
+            position: formData.positionAppliedFor || x.position,
+            phone: formData.contactNumber || x.phone,
+            email: formData.emailId || x.email,
+            evaluationFormData: formData
+          }
           : x
       );
       await persistRowShortlistedList(activeEvalTarget.logId, nextList);
@@ -2918,7 +3003,7 @@ export const InterviewTracker: React.FC = () => {
       {/* ================================================================= */}
       {shortlistModalTarget && (
         <div className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-900">
             {/* Modal Header */}
             <div className="bg-[#1e3a6d] text-white px-5 py-3.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -3185,13 +3270,12 @@ export const InterviewTracker: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-2">
                             {/* Passport Size Photo Upload Button */}
                             <label
-                              className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 transition ${
-                                isUploadingThisPhoto
+                              className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 transition ${isUploadingThisPhoto
                                   ? 'border-amber-300 bg-amber-100 text-amber-800 cursor-wait'
                                   : hasPhoto
                                     ? 'border-amber-200 bg-amber-50/80 text-amber-800 hover:bg-amber-100 cursor-pointer'
                                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 cursor-pointer'
-                              }`}
+                                }`}
                               title={hasPhoto ? 'Change Passport Size Photo' : 'Upload Passport Size Photo'}
                             >
                               {isUploadingThisPhoto ? (
@@ -3223,22 +3307,20 @@ export const InterviewTracker: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleOpenCandidateCv(item)}
-                                className={`px-2.5 py-1.5 flex items-center gap-1.5 font-semibold transition cursor-pointer ${
-                                  hasAnyCv
+                                className={`px-2.5 py-1.5 flex items-center gap-1.5 font-semibold transition cursor-pointer ${hasAnyCv
                                     ? 'text-blue-700 hover:bg-blue-100'
                                     : 'text-slate-400 hover:bg-slate-100'
-                                }`}
+                                  }`}
                                 title={hasAnyCv ? 'View uploaded CV' : 'Upload a CV first to view'}
                               >
                                 <Eye size={13} />
                                 <span>View CV</span>
                               </button>
                               <label
-                                className={`px-2.5 py-1.5 border-l border-blue-200 font-semibold flex items-center gap-1 transition ${
-                                  isUploadingThisCv
+                                className={`px-2.5 py-1.5 border-l border-blue-200 font-semibold flex items-center gap-1 transition ${isUploadingThisCv
                                     ? 'bg-blue-100 text-blue-700 cursor-wait'
                                     : 'text-blue-700 hover:bg-blue-100 cursor-pointer'
-                                }`}
+                                  }`}
                                 title="Upload CV manually (HR Team)"
                               >
                                 {isUploadingThisCv ? (
@@ -3274,11 +3356,36 @@ export const InterviewTracker: React.FC = () => {
                               <span>Evaluation Form</span>
                             </button>
 
-                            {/* Remove (for daily log items) */}
-                            {item.sourceType === 'dailyLog' && item.logId && (
+                            {/* Final Decision: Selected / Rejected (real-time MongoDB sync) */}
+                            <select
+                              value={item.decisionStatus || ''}
+                              onChange={(e) =>
+                                handleDecisionChange(item, e.target.value as '' | 'Selected' | 'Rejected')
+                              }
+                              title="Final decision for this candidate"
+                              className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer focus:outline-none focus:ring-1 transition ${
+                                item.decisionStatus === 'Selected'
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 focus:ring-emerald-400'
+                                  : item.decisionStatus === 'Rejected'
+                                    ? 'border-rose-300 bg-rose-50 text-rose-700 focus:ring-rose-400'
+                                    : 'border-slate-200 bg-white text-slate-600 focus:ring-blue-400'
+                              }`}
+                            >
+                              <option value="">Decision...</option>
+                              <option value="Selected">Selected</option>
+                              <option value="Rejected">Rejected</option>
+                            </select>
+
+                            {/* Remove from Shortlisted (daily log items deleted; tracker items hidden, record kept) */}
+                            {((item.sourceType === 'dailyLog' && item.logId) ||
+                              (item.sourceType === 'candidateTracker' && item.trackerId)) && (
                               <button
                                 type="button"
-                                onClick={() => handleRemoveShortlistedCandidate(item.logId!, item.id)}
+                                onClick={() =>
+                                  item.sourceType === 'dailyLog'
+                                    ? handleRemoveShortlistedCandidate(item.logId!, item.id)
+                                    : handleHideTrackerFromShortlist(item.trackerId!, item.name)
+                                }
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                                 title="Remove from Shortlisted"
                               >

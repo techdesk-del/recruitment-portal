@@ -29,6 +29,7 @@ const ShortlistedCandidateItemSchema = new mongoose.Schema({
   photoUrl: { type: String, default: '' },
   photoFileName: { type: String, default: '' },
   photoData: { type: String, default: '' },
+  decisionStatus: { type: String, enum: ['', 'Selected', 'Rejected'], default: '' },
   evaluationGdriveUrl: { type: String, default: '' },
   evaluationFormData: { type: mongoose.Schema.Types.Mixed, default: undefined }
 }, { _id: false, strict: false });
@@ -83,7 +84,8 @@ const CandidateTrackerEntrySchema = new mongoose.Schema({
   photoId: { type: String, default: '' },
   photoUrl: { type: String, default: '' },
   photoFileName: { type: String, default: '' },
-  photoData: { type: String, default: '' }
+  photoData: { type: String, default: '' },
+  hiddenFromShortlist: { type: Boolean, default: false }
 }, {
   timestamps: true,
   strict: false

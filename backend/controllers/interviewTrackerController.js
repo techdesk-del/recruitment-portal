@@ -60,6 +60,9 @@ function sanitizeShortlistedList(list) {
       const resumeUrl = String(item.resumeUrl || (resumeCvId ? `/api/interview-tracker/cv/${resumeCvId}` : '')).trim();
       const photoId = String(item.photoId || '').trim();
       const photoUrl = String(item.photoUrl || (photoId ? `/api/interview-tracker/photo/${photoId}` : '')).trim();
+      const rawDecision = String(item.decisionStatus || '').trim();
+      const decisionStatus =
+        rawDecision === 'Selected' || rawDecision === 'Rejected' ? rawDecision : '';
       return {
         id: String(item.id || `sl-${Date.now()}-${idx}`),
         candidateId: String(item.candidateId || ''),
@@ -76,6 +79,7 @@ function sanitizeShortlistedList(list) {
         photoUrl,
         photoFileName: String(item.photoFileName || '').trim(),
         photoData: photoId ? '' : (typeof item.photoData === 'string' ? item.photoData : ''),
+        decisionStatus,
         evaluationGdriveUrl: String(item.evaluationGdriveUrl || '').trim(),
         ...(item.evaluationFormData && typeof item.evaluationFormData === 'object'
           ? { evaluationFormData: item.evaluationFormData }
@@ -433,7 +437,7 @@ export async function updateCandidateTrackerEntry(req, res) {
       'r1Status', 'r2Status', 'finalStatus', 'recruiter', 'remarks',
       'cvGdriveUrl', 'resumeCvId', 'resumeUrl', 'resumeFileName', 'resumeFileData',
       'photoId', 'photoUrl', 'photoFileName', 'photoData',
-      'evaluationGdriveUrl'
+      'decisionStatus', 'evaluationGdriveUrl'
     ];
     const dateFields = ['cvReceivedDate', 'r1InterviewDate', 'r2InterviewDate', 'offerJoiningDate'];
 
@@ -443,6 +447,9 @@ export async function updateCandidateTrackerEntry(req, res) {
     }
     if (body.evaluationFormData !== undefined && typeof body.evaluationFormData === 'object') {
       updates.evaluationFormData = body.evaluationFormData;
+    }
+    if (body.hiddenFromShortlist !== undefined) {
+      updates.hiddenFromShortlist = Boolean(body.hiddenFromShortlist);
     }
     for (const field of dateFields) {
       if (body[field] !== undefined) updates[field] = toIsoDateOnly(body[field]);

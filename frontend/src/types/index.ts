@@ -369,6 +369,7 @@ export interface ShortlistedCandidateItem {
   photoUrl?: string;
   photoFileName?: string;
   photoData?: string;
+  decisionStatus?: '' | 'Selected' | 'Rejected';
   evaluationGdriveUrl?: string;
   evaluationFormData?: TrackerEvaluationFormData;
 }
@@ -459,8 +460,10 @@ export interface CandidateTrackerEntry {
   photoUrl?: string;
   photoFileName?: string;
   photoData?: string;
+  decisionStatus?: '' | 'Selected' | 'Rejected';
   evaluationGdriveUrl?: string;
   evaluationFormData?: TrackerEvaluationFormData;
+  hiddenFromShortlist?: boolean;
 }
 
 export interface InterviewTrackerState {

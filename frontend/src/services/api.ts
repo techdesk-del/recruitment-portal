@@ -436,6 +436,157 @@ export const interviewTrackerApi = {
       { method: 'POST' }
     ),
 
+  uploadCandidateCv: async (
+    file: File,
+    meta: {
+      candidateName?: string;
+      candidateId?: string;
+      logId?: string;
+      itemId?: string;
+      trackerId?: string;
+    } = {}
+  ): Promise<{
+    success: boolean;
+    cvId: string;
+    fileName: string;
+    mimeType: string;
+    size: number;
+    resumeUrl: string;
+    fallbackDataUrl?: string;
+    dailyLogEntry?: DailyUpdateLogEntry | null;
+    candidateEntry?: CandidateTrackerEntry | null;
+  }> => {
+    const inferMime = (name: string, rawType = ''): string => {
+      const t = rawType.trim().toLowerCase();
+      if (t && t !== 'application/octet-stream' && t !== 'binary/octet-stream') return t;
+      const lower = name.toLowerCase();
+      if (lower.endsWith('.pdf')) return 'application/pdf';
+      if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      if (lower.endsWith('.doc')) return 'application/msword';
+      if (lower.endsWith('.png')) return 'image/png';
+      if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+      if (lower.endsWith('.webp')) return 'image/webp';
+      return 'application/pdf';
+    };
+
+    const fileToTypedDataUrl = (f: File, mime: string): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const raw = String(reader.result || '');
+          const commaIdx = raw.indexOf(',');
+          if (commaIdx === -1) {
+            resolve(raw);
+            return;
+          }
+          resolve(`data:${mime};base64,${raw.slice(commaIdx + 1)}`);
+        };
+        reader.onerror = () => reject(new Error('Failed to read CV file.'));
+        reader.readAsDataURL(f);
+      });
+
+    const isCloudOrigin =
+      typeof window !== 'undefined' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const maxBytes = isCloudOrigin ? 4.3 * 1024 * 1024 : 14 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      throw new Error(
+        isCloudOrigin
+          ? 'CV file exceeds 4.3 MB cloud limit. Please upload a PDF/DOCX/Image under 4.3 MB.'
+          : 'CV file exceeds 14 MB limit.'
+      );
+    }
+
+    const resolvedMime = inferMime(file.name, file.type);
+    const token = typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_KEY) : null;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+      'X-Mime-Type': encodeURIComponent(resolvedMime),
+      'X-Candidate-Name': encodeURIComponent(meta.candidateName || ''),
+      'X-Candidate-Id': encodeURIComponent(meta.candidateId || ''),
+      'X-Log-Id': encodeURIComponent(meta.logId || ''),
+      'X-Item-Id': encodeURIComponent(meta.itemId || ''),
+      'X-Tracker-Id': encodeURIComponent(meta.trackerId || '')
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(`${BASE_URL}/api/interview-tracker/cv/upload`, {
+      method: 'POST',
+      headers,
+      body: file
+    });
+
+    // Seamless fallback if backend hasn't been restarted/redeployed with /cv/upload yet
+    if (res.status === 404) {
+      const legacyMax = isCloudOrigin ? 3.1 * 1024 * 1024 : 10 * 1024 * 1024;
+      if (file.size > legacyMax) {
+        throw new Error(
+          isCloudOrigin
+            ? 'CV exceeds 3.1 MB fallback limit while backend is updating. Please upload a smaller file or redeploy backend.'
+            : 'CV exceeds 10 MB fallback limit. Restart backend server for up to 14 MB binary uploads.'
+        );
+      }
+      const fallbackDataUrl = await fileToTypedDataUrl(file, resolvedMime);
+      return {
+        success: true,
+        cvId: '',
+        fileName: file.name,
+        mimeType: resolvedMime,
+        size: file.size,
+        resumeUrl: '',
+        fallbackDataUrl
+      };
+    }
+
+    if (!res.ok) {
+      let errorDetail = res.statusText;
+      if (res.status === 413) {
+        errorDetail = 'CV file is too large for upload (max 4.3 MB on cloud server).';
+      } else {
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) errorDetail = errJson.error;
+        } catch {
+          // ignore
+        }
+      }
+      throw new Error(errorDetail || `CV upload failed (${res.status})`);
+    }
+    return res.json();
+  },
+
+  fetchCvBlob: async (cvIdOrUrl: string): Promise<{ blob: Blob; contentType: string; fileName?: string }> => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_KEY) : null;
+    const url = cvIdOrUrl.startsWith('http')
+      ? cvIdOrUrl
+      : cvIdOrUrl.startsWith('/api/')
+        ? `${BASE_URL}${cvIdOrUrl}`
+        : `${BASE_URL}/api/interview-tracker/cv/${encodeURIComponent(cvIdOrUrl)}`;
+
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+
+    if (!res.ok) {
+      throw new Error(`Could not load CV file (${res.status})`);
+    }
+
+    const blob = await res.blob();
+    const contentType = res.headers.get('content-type') || blob.type || '';
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    return {
+      blob,
+      contentType,
+      fileName: match?.[1]
+    };
+  },
+
   getExportExcelUrl: () => `${BASE_URL}/api/interview-tracker/export/excel`
 };
 

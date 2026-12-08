@@ -29,7 +29,8 @@ const COLLECTIONS = [
   'users',
   'trackerconfigs',
   'dailyupdatelogs',
-  'candidatetrackerentries'
+  'candidatetrackerentries',
+  'trackerresumes'
 ];
 
 let localConn = null;

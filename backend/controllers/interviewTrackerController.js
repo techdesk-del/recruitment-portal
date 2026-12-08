@@ -2,7 +2,8 @@ import ExcelJS from 'exceljs';
 import {
   TrackerConfig,
   DailyUpdateLog,
-  CandidateTrackerEntry
+  CandidateTrackerEntry,
+  TrackerResume
 } from '../models/InterviewTracker.js';
 import { ensureDBConnected, getMongoConnectionStatus } from '../config/database.js';
 import { getAllCandidatesFromStore } from '../services/candidateStore.js';
@@ -14,20 +15,67 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
+const DEFAULT_EVAL_GDOC_URL =
+  'https://docs.google.com/document/d/1MilgzGLXLgY1nrxpwcMH5xBQvOaIA6Oi/edit?usp=sharing&ouid=116022720453662101644&rtpof=true&sd=true';
+
 // In-memory dual-persistence fallback store
 let inMemoryConfig = {
   id: 'default',
   reportingMonth: MONTHS[new Date().getMonth()] || 'November',
   reportingYear: new Date().getFullYear() || 2026,
-  monthlyHiringTarget: 10
+  monthlyHiringTarget: 10,
+  evaluationFormGdriveUrl: DEFAULT_EVAL_GDOC_URL
 };
 
 let inMemoryDailyLogs = [];
 let inMemoryCandidateEntries = [];
+const inMemoryCvStore = new Map();
+
+function inferCvMimeType(fileName = '', providedMime = '') {
+  const cleanMime = String(providedMime || '').trim().toLowerCase();
+  if (cleanMime && cleanMime !== 'application/octet-stream' && cleanMime !== 'binary/octet-stream') {
+    return cleanMime;
+  }
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (lower.endsWith('.doc')) return 'application/msword';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'application/pdf';
+}
 
 function toSafeNumber(val) {
   const num = Number(val);
   return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function sanitizeShortlistedList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((item) => item && String(item.name || '').trim())
+    .map((item, idx) => {
+      const resumeCvId = String(item.resumeCvId || '').trim();
+      const resumeUrl = String(item.resumeUrl || (resumeCvId ? `/api/interview-tracker/cv/${resumeCvId}` : '')).trim();
+      return {
+        id: String(item.id || `sl-${Date.now()}-${idx}`),
+        candidateId: String(item.candidateId || ''),
+        name: String(item.name || '').trim(),
+        position: String(item.position || '').trim(),
+        phone: String(item.phone || '').trim(),
+        email: String(item.email || '').trim(),
+        cvGdriveUrl: String(item.cvGdriveUrl || '').trim(),
+        resumeCvId,
+        resumeUrl,
+        resumeFileName: String(item.resumeFileName || '').trim(),
+        resumeFileData: resumeCvId ? '' : (typeof item.resumeFileData === 'string' ? item.resumeFileData : ''),
+        evaluationGdriveUrl: String(item.evaluationGdriveUrl || '').trim(),
+        ...(item.evaluationFormData && typeof item.evaluationFormData === 'object'
+          ? { evaluationFormData: item.evaluationFormData }
+          : {})
+      };
+    });
 }
 
 function toIsoDateOnly(val) {
@@ -66,7 +114,8 @@ async function fetchTrackerState() {
           id: cfgDoc.id || 'default',
           reportingMonth: cfgDoc.reportingMonth || inMemoryConfig.reportingMonth,
           reportingYear: cfgDoc.reportingYear || inMemoryConfig.reportingYear,
-          monthlyHiringTarget: toSafeNumber(cfgDoc.monthlyHiringTarget ?? 10)
+          monthlyHiringTarget: toSafeNumber(cfgDoc.monthlyHiringTarget ?? 10),
+          evaluationFormGdriveUrl: String(cfgDoc.evaluationFormGdriveUrl || DEFAULT_EVAL_GDOC_URL)
         };
       }
       if (Array.isArray(logDocs)) {
@@ -101,7 +150,7 @@ export async function getInterviewTracker(req, res) {
 // PATCH /api/interview-tracker/config
 export async function updateTrackerConfig(req, res) {
   try {
-    const { reportingMonth, reportingYear, monthlyHiringTarget } = req.body || {};
+    const { reportingMonth, reportingYear, monthlyHiringTarget, evaluationFormGdriveUrl } = req.body || {};
     const updates = {
       id: 'default',
       reportingMonth: reportingMonth || inMemoryConfig.reportingMonth,
@@ -109,7 +158,11 @@ export async function updateTrackerConfig(req, res) {
       monthlyHiringTarget:
         monthlyHiringTarget !== undefined
           ? toSafeNumber(monthlyHiringTarget)
-          : inMemoryConfig.monthlyHiringTarget
+          : inMemoryConfig.monthlyHiringTarget,
+      evaluationFormGdriveUrl:
+        evaluationFormGdriveUrl !== undefined
+          ? String(evaluationFormGdriveUrl).trim()
+          : (inMemoryConfig.evaluationFormGdriveUrl || '')
     };
 
     try {
@@ -125,7 +178,8 @@ export async function updateTrackerConfig(req, res) {
             id: saved.id,
             reportingMonth: saved.reportingMonth,
             reportingYear: saved.reportingYear,
-            monthlyHiringTarget: saved.monthlyHiringTarget
+            monthlyHiringTarget: saved.monthlyHiringTarget,
+            evaluationFormGdriveUrl: String(saved.evaluationFormGdriveUrl || '')
           };
         }
       } else {
@@ -163,7 +217,10 @@ export async function createDailyLog(req, res) {
       r1Done: toSafeNumber(body.r1Done),
       clearedToR2: toSafeNumber(body.clearedToR2),
       r2Done: toSafeNumber(body.r2Done),
+      clearedToR3: toSafeNumber(body.clearedToR3),
+      r3Done: toSafeNumber(body.r3Done),
       finallySelected: toSafeNumber(body.finallySelected),
+      shortlistedCandidates: sanitizeShortlistedList(body.shortlistedCandidates),
       remarks: String(body.remarks || '')
     };
 
@@ -203,13 +260,16 @@ export async function updateDailyLog(req, res) {
     const numericFields = [
       'callsMade', 'newCvsReceived', 'newCvsScreened',
       'srcNaukri', 'srcLinkedin', 'srcApna', 'srcReferrals', 'srcOther',
-      'r1Done', 'clearedToR2', 'r2Done', 'finallySelected'
+      'r1Done', 'clearedToR2', 'r2Done', 'clearedToR3', 'r3Done', 'finallySelected'
     ];
 
     const updates = {};
     if (body.date !== undefined) updates.date = toIsoDateOnly(body.date);
     if (body.submittedBy !== undefined) updates.submittedBy = String(body.submittedBy);
     if (body.remarks !== undefined) updates.remarks = String(body.remarks);
+    if (body.shortlistedCandidates !== undefined) {
+      updates.shortlistedCandidates = sanitizeShortlistedList(body.shortlistedCandidates);
+    }
     for (const field of numericFields) {
       if (body[field] !== undefined) {
         updates[field] = toSafeNumber(body[field]);
@@ -225,6 +285,16 @@ export async function updateDailyLog(req, res) {
           { $set: updates },
           { new: true }
         ).lean();
+        if (!updatedEntry) {
+          const existingLocal = inMemoryDailyLogs.find((l) => l.id === id);
+          if (existingLocal) {
+            updatedEntry = await DailyUpdateLog.findOneAndUpdate(
+              { id },
+              { $set: { ...existingLocal, ...updates } },
+              { upsert: true, new: true, setDefaultsOnInsert: true }
+            ).lean();
+          }
+        }
       }
     } catch (dbErr) {
       console.warn('MongoDB daily log update warning:', dbErr.message);
@@ -342,13 +412,17 @@ export async function updateCandidateTrackerEntry(req, res) {
 
     const stringFields = [
       'candidateName', 'positionAppliedFor', 'source',
-      'r1Status', 'r2Status', 'finalStatus', 'recruiter', 'remarks'
+      'r1Status', 'r2Status', 'finalStatus', 'recruiter', 'remarks',
+      'cvGdriveUrl', 'resumeCvId', 'resumeUrl', 'resumeFileName', 'resumeFileData', 'evaluationGdriveUrl'
     ];
     const dateFields = ['cvReceivedDate', 'r1InterviewDate', 'r2InterviewDate', 'offerJoiningDate'];
 
     const updates = {};
     for (const field of stringFields) {
       if (body[field] !== undefined) updates[field] = String(body[field]);
+    }
+    if (body.evaluationFormData !== undefined && typeof body.evaluationFormData === 'object') {
+      updates.evaluationFormData = body.evaluationFormData;
     }
     for (const field of dateFields) {
       if (body[field] !== undefined) updates[field] = toIsoDateOnly(body[field]);
@@ -512,6 +586,8 @@ export async function exportInterviewTrackerExcel(req, res) {
         acc.r1Done += toSafeNumber(l.r1Done);
         acc.clearedToR2 += toSafeNumber(l.clearedToR2);
         acc.r2Done += toSafeNumber(l.r2Done);
+        acc.clearedToR3 += toSafeNumber(l.clearedToR3);
+        acc.r3Done += toSafeNumber(l.r3Done);
         acc.finallySelected += toSafeNumber(l.finallySelected);
         acc.naukri += toSafeNumber(l.srcNaukri);
         acc.linkedin += toSafeNumber(l.srcLinkedin);
@@ -522,7 +598,7 @@ export async function exportInterviewTrackerExcel(req, res) {
       },
       {
         callsMade: 0, newCvsReceived: 0, newCvsScreened: 0,
-        r1Done: 0, clearedToR2: 0, r2Done: 0, finallySelected: 0,
+        r1Done: 0, clearedToR2: 0, r2Done: 0, clearedToR3: 0, r3Done: 0, finallySelected: 0,
         naukri: 0, linkedin: 0, apna: 0, referrals: 0, other: 0
       }
     );
@@ -537,7 +613,8 @@ export async function exportInterviewTrackerExcel(req, res) {
     const stillOpen = Math.max(0, target - closedSoFar);
     const pctAchieved = target > 0 ? `${((closedSoFar / target) * 100).toFixed(1)}%` : '0.0%';
     const r1ToR2Conv = funnel.r1Done > 0 ? `${((funnel.clearedToR2 / funnel.r1Done) * 100).toFixed(1)}%` : '0.0%';
-    const r2ToSelConv = funnel.r2Done > 0 ? `${((funnel.finallySelected / funnel.r2Done) * 100).toFixed(1)}%` : '0.0%';
+    const r2ToR3Conv = funnel.r2Done > 0 ? `${((funnel.clearedToR3 / funnel.r2Done) * 100).toFixed(1)}%` : '0.0%';
+    const r3ToSelConv = funnel.r3Done > 0 ? `${((funnel.finallySelected / funnel.r3Done) * 100).toFixed(1)}%` : '0.0%';
     const totalSourceCvs = funnel.naukri + funnel.linkedin + funnel.apna + funnel.referrals + funnel.other;
 
     // Sheet 1: Dashboard
@@ -607,9 +684,12 @@ export async function exportInterviewTrackerExcel(req, res) {
       ['R1 Interviews Done', funnel.r1Done],
       ['Cleared to R2', funnel.clearedToR2],
       ['R2 Interviews Done', funnel.r2Done],
+      ['Cleared to R3', funnel.clearedToR3],
+      ['R3 Interviews Done', funnel.r3Done],
       ['Finally Selected', funnel.finallySelected],
       ['R1 → R2 Conversion', r1ToR2Conv],
-      ['R2 → Selection Conversion', r2ToSelConv]
+      ['R2 → R3 Conversion', r2ToR3Conv],
+      ['R3 → Selection Conversion', r3ToSelConv]
     ]);
 
     addSection(12, 4, 'NEW CVs — SOURCE SPLIT (MTD)', [
@@ -633,14 +713,14 @@ export async function exportInterviewTrackerExcel(req, res) {
 
     // Sheet 2: Daily Update Log
     const wsLog = wb.addWorksheet('Daily Update Log');
-    wsLog.mergeCells('A1:O1');
+    wsLog.mergeCells('A1:Q1');
     wsLog.getCell('A1').value = 'DAILY TALENT UPDATE LOG';
     wsLog.getCell('A1').font = titleFont;
     wsLog.getCell('A1').fill = navyFill;
     wsLog.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
     wsLog.getRow(1).height = 26;
 
-    wsLog.mergeCells('A2:O2');
+    wsLog.mergeCells('A2:Q2');
     wsLog.getCell('A2').value = 'Fill in ONE row per working day. This feeds the Dashboard automatically.';
     wsLog.getCell('A2').font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF555555' } };
     wsLog.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
@@ -654,7 +734,7 @@ export async function exportInterviewTrackerExcel(req, res) {
     const logHeaders = [
       'Date', 'Submitted By', 'Calls Made', 'New CVs Received', 'New CVs Screened/Call',
       'Src: Naukri', 'Src: LinkedIn', 'Src: Apna', 'Src: Referrals', 'Src: Other',
-      'R1 Done', 'Cleared to R2', 'R2 Done', 'Finally Selected', 'Remarks'
+      'R1 Done', 'Cleared to R2', 'R2 Done', 'Cleared to R3', 'R3 Done', 'Finally Selected', 'Remarks'
     ];
     const logHeaderRow = wsLog.getRow(4);
     logHeaders.forEach((h, i) => {
@@ -667,7 +747,7 @@ export async function exportInterviewTrackerExcel(req, res) {
     });
     logHeaderRow.height = 28;
 
-    const logWidths = [13, 18, 12, 14, 16, 11, 12, 11, 13, 11, 11, 13, 11, 14, 32];
+    const logWidths = [13, 18, 12, 14, 16, 11, 12, 11, 13, 11, 11, 13, 11, 13, 11, 14, 32];
     logWidths.forEach((w, i) => { wsLog.getColumn(i + 1).width = w; });
 
     dailyLogs.forEach((l, idx) => {
@@ -678,14 +758,14 @@ export async function exportInterviewTrackerExcel(req, res) {
         toSafeNumber(l.srcNaukri), toSafeNumber(l.srcLinkedin), toSafeNumber(l.srcApna),
         toSafeNumber(l.srcReferrals), toSafeNumber(l.srcOther),
         toSafeNumber(l.r1Done), toSafeNumber(l.clearedToR2), toSafeNumber(l.r2Done),
-        toSafeNumber(l.finallySelected), l.remarks || ''
+        toSafeNumber(l.clearedToR3), toSafeNumber(l.r3Done), toSafeNumber(l.finallySelected), l.remarks || ''
       ];
       vals.forEach((v, ci) => {
         const cell = r.getCell(ci + 1);
         cell.value = v;
         cell.font = { name: 'Arial', size: 10 };
         cell.border = thinBorder;
-        cell.alignment = { horizontal: ci === 1 || ci === 14 ? 'left' : 'center', vertical: 'middle' };
+        cell.alignment = { horizontal: ci === 1 || ci === 16 ? 'left' : 'center', vertical: 'middle' };
       });
       r.height = 20;
     });
@@ -761,5 +841,282 @@ export async function exportInterviewTrackerExcel(req, res) {
   } catch (err) {
     console.error('Error exporting interview tracker Excel:', err);
     return res.status(500).json({ error: 'Failed to export Interview Tracker Excel' });
+  }
+}
+
+// POST /api/interview-tracker/cv/upload
+export async function uploadCandidateCv(req, res) {
+  try {
+    let buffer = null;
+    let fileName = '';
+    let mimeType = '';
+    let candidateName = '';
+    let candidateId = '';
+    let logId = '';
+    let itemId = '';
+    let trackerId = '';
+
+    if (Buffer.isBuffer(req.body)) {
+      buffer = req.body;
+      const decodeHeader = (val) => {
+        if (!val) return '';
+        try {
+          return decodeURIComponent(String(val));
+        } catch {
+          return String(val);
+        }
+      };
+      fileName = decodeHeader(req.headers['x-file-name']) || 'candidate_cv.pdf';
+      mimeType = decodeHeader(req.headers['x-mime-type']) || String(req.headers['content-type'] || '');
+      candidateName = decodeHeader(req.headers['x-candidate-name']);
+      candidateId = decodeHeader(req.headers['x-candidate-id']);
+      logId = decodeHeader(req.headers['x-log-id']);
+      itemId = decodeHeader(req.headers['x-item-id']);
+      trackerId = decodeHeader(req.headers['x-tracker-id']);
+    } else if (req.body && typeof req.body === 'object') {
+      const body = req.body;
+      fileName = String(body.fileName || 'candidate_cv.pdf').trim();
+      mimeType = String(body.mimeType || '').trim();
+      candidateName = String(body.candidateName || '').trim();
+      candidateId = String(body.candidateId || '').trim();
+      logId = String(body.logId || '').trim();
+      itemId = String(body.itemId || '').trim();
+      trackerId = String(body.trackerId || '').trim();
+
+      const dataUrl = String(body.dataUrl || '');
+      if (dataUrl.includes(',')) {
+        const [header, b64] = dataUrl.split(',');
+        const headerMime = header?.match(/data:([^;]+);base64/i)?.[1];
+        if (!mimeType && headerMime) mimeType = headerMime;
+        buffer = Buffer.from(b64 || '', 'base64');
+      } else if (body.base64) {
+        buffer = Buffer.from(String(body.base64), 'base64');
+      }
+    }
+
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: 'Uploaded CV file is empty or invalid.' });
+    }
+    if (buffer.length > 14 * 1024 * 1024) {
+      return res.status(413).json({ error: 'CV file exceeds 14 MB limit.' });
+    }
+
+    const safeFileName = String(fileName || 'candidate_cv.pdf').trim();
+    const resolvedMime = inferCvMimeType(safeFileName, mimeType);
+    const cvId = `cv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const resumeUrl = `/api/interview-tracker/cv/${cvId}`;
+
+    const cvPayload = {
+      id: cvId,
+      candidateName,
+      candidateId,
+      logId,
+      itemId,
+      trackerId,
+      fileName: safeFileName,
+      mimeType: resolvedMime,
+      size: buffer.length,
+      data: buffer
+    };
+
+    // Store in memory fallback map (keep capped at 50 entries)
+    inMemoryCvStore.set(cvId, cvPayload);
+    if (inMemoryCvStore.size > 50) {
+      const oldestKey = inMemoryCvStore.keys().next().value;
+      if (oldestKey) inMemoryCvStore.delete(oldestKey);
+    }
+
+    await ensureDBConnected();
+    const dbReady = getMongoConnectionStatus();
+    if (dbReady) {
+      await TrackerResume.findOneAndUpdate(
+        { id: cvId },
+        { $set: cvPayload },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    }
+
+    let updatedLogEntry = null;
+    let updatedCandEntry = null;
+
+    // Atomically link CV to DailyUpdateLog.shortlistedCandidates if requested
+    if (logId && itemId) {
+      let row = dbReady ? await DailyUpdateLog.findOne({ id: logId }).lean() : null;
+      if (!row) {
+        row = inMemoryDailyLogs.find((l) => l.id === logId) || null;
+      }
+
+      if (row) {
+        const list = Array.isArray(row.shortlistedCandidates) ? row.shortlistedCandidates : [];
+        let oldCvId = '';
+        let found = false;
+        const nextList = list.map((s) => {
+          if (s.id === itemId) {
+            found = true;
+            oldCvId = s.resumeCvId || '';
+            return {
+              ...s,
+              resumeCvId: cvId,
+              resumeUrl,
+              resumeFileName: safeFileName,
+              resumeFileData: ''
+            };
+          }
+          return s;
+        });
+
+        if (found) {
+          const sanitizedList = sanitizeShortlistedList(nextList);
+          const nextFinallySelected = Math.max(toSafeNumber(row.finallySelected), sanitizedList.length);
+
+          if (dbReady) {
+            updatedLogEntry = await DailyUpdateLog.findOneAndUpdate(
+              { id: logId },
+              { $set: { shortlistedCandidates: sanitizedList, finallySelected: nextFinallySelected } },
+              { new: true }
+            ).lean();
+            if (oldCvId && oldCvId !== cvId) {
+              TrackerResume.deleteOne({ id: oldCvId }).catch(() => {});
+            }
+          }
+
+          if (!updatedLogEntry) {
+            updatedLogEntry = {
+              ...row,
+              shortlistedCandidates: sanitizedList,
+              finallySelected: nextFinallySelected
+            };
+          }
+
+          inMemoryDailyLogs = inMemoryDailyLogs.map((l) => (l.id === logId ? updatedLogEntry : l));
+          broadcastTrackerUpdated({ scope: 'dailyLogs', entry: updatedLogEntry });
+        }
+      }
+    }
+
+    // Atomically link CV to CandidateTrackerEntry if requested
+    if (trackerId) {
+      let existingCand = dbReady ? await CandidateTrackerEntry.findOne({ id: trackerId }).lean() : null;
+      if (!existingCand) {
+        existingCand = inMemoryCandidateEntries.find((c) => c.id === trackerId) || null;
+      }
+      const oldCvId = existingCand?.resumeCvId || '';
+
+      if (dbReady && existingCand) {
+        updatedCandEntry = await CandidateTrackerEntry.findOneAndUpdate(
+          { id: trackerId },
+          {
+            $set: {
+              resumeCvId: cvId,
+              resumeUrl,
+              resumeFileName: safeFileName,
+              resumeFileData: ''
+            }
+          },
+          { new: true }
+        ).lean();
+        if (oldCvId && oldCvId !== cvId) {
+          TrackerResume.deleteOne({ id: oldCvId }).catch(() => {});
+        }
+      }
+
+      if (!updatedCandEntry && existingCand) {
+        updatedCandEntry = {
+          ...existingCand,
+          resumeCvId: cvId,
+          resumeUrl,
+          resumeFileName: safeFileName,
+          resumeFileData: ''
+        };
+      }
+
+      if (updatedCandEntry) {
+        inMemoryCandidateEntries = inMemoryCandidateEntries.map((c) =>
+          c.id === trackerId ? updatedCandEntry : c
+        );
+        broadcastTrackerUpdated({ scope: 'candidateEntries', entry: updatedCandEntry });
+      }
+    }
+
+    return res.status(201).json({
+      success: true,
+      cvId,
+      fileName: safeFileName,
+      mimeType: resolvedMime,
+      size: buffer.length,
+      resumeUrl,
+      dailyLogEntry: updatedLogEntry,
+      candidateEntry: updatedCandEntry
+    });
+  } catch (err) {
+    console.error('Error uploading candidate CV:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to upload candidate CV' });
+  }
+}
+
+// GET /api/interview-tracker/cv/:cvId
+export async function getCandidateCv(req, res) {
+  try {
+    const { cvId } = req.params;
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+
+    let fileName = 'candidate_cv.pdf';
+    let mimeType = 'application/pdf';
+    let buffer = null;
+
+    await ensureDBConnected();
+    if (getMongoConnectionStatus()) {
+      const doc = await TrackerResume.findOne({ id: cvId }).lean();
+      if (doc && doc.data) {
+        fileName = doc.fileName || fileName;
+        mimeType = inferCvMimeType(fileName, doc.mimeType);
+        buffer = Buffer.isBuffer(doc.data)
+          ? doc.data
+          : Buffer.from(doc.data.buffer || doc.data);
+      }
+    }
+
+    if (!buffer) {
+      const mem = inMemoryCvStore.get(cvId);
+      if (mem && mem.data) {
+        fileName = mem.fileName || fileName;
+        mimeType = inferCvMimeType(fileName, mem.mimeType);
+        buffer = mem.data;
+      }
+    }
+
+    // Legacy inline DataURL fallback if cvId matches an item/entry id
+    if (!buffer && getMongoConnectionStatus()) {
+      const logDoc = await DailyUpdateLog.findOne({
+        $or: [{ 'shortlistedCandidates.resumeCvId': cvId }, { 'shortlistedCandidates.id': cvId }]
+      }).lean();
+      const matched = logDoc?.shortlistedCandidates?.find(
+        (s) => s.resumeCvId === cvId || s.id === cvId
+      );
+      if (matched?.resumeFileData?.includes(',')) {
+        const [hdr, b64] = matched.resumeFileData.split(',');
+        fileName = matched.resumeFileName || fileName;
+        const hdrMime = hdr?.match(/data:([^;]+);base64/i)?.[1];
+        mimeType = inferCvMimeType(fileName, hdrMime);
+        buffer = Buffer.from(b64 || '', 'base64');
+      }
+    }
+
+    if (!buffer || buffer.length === 0) {
+      return res.status(404).json({ error: 'CV file not found' });
+    }
+
+    const safeDownloadName = String(fileName || 'candidate_cv.pdf').replace(/["\r\n]/g, '_');
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${safeDownloadName}"`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(buffer);
+  } catch (err) {
+    console.error('Error fetching candidate CV:', err);
+    return res.status(500).json({ error: 'Failed to load CV file' });
   }
 }

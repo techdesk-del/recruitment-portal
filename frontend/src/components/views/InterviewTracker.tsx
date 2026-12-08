@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   BarChart3,
   ClipboardList,
@@ -14,12 +14,19 @@ import {
   TrendingUp,
   Layers,
   Database,
-  X
+  X,
+  FileText,
+  ExternalLink,
+  FileSpreadsheet,
+  Upload,
+  Eye
 } from 'lucide-react';
 import {
   InterviewTrackerConfig,
   DailyUpdateLogEntry,
   CandidateTrackerEntry,
+  ShortlistedCandidateItem,
+  TrackerEvaluationFormData,
   TrackerSourceOption,
   TrackerRoundStatus,
   TrackerFinalStatus
@@ -28,6 +35,7 @@ import { interviewTrackerApi } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { useRecruitment } from '../../context/RecruitmentContext';
 import { Pagination } from '../common';
+import { TrackerEvaluationFormModal } from '../modals';
 
 type TrackerTab = 'dashboard' | 'update-log' | 'candidate-tracker';
 
@@ -139,8 +147,107 @@ const getRoundStatusBadgeClass = (status: string): string => {
   }
 };
 
+interface DiagonalRatioBoxProps {
+  selectedValue: number;
+  totalValue: number;
+  selectedTitle: string;
+  totalTitle: string;
+  editable?: boolean;
+  onSelectedChange?: (val: number) => void;
+  onTotalChange?: (val: number) => void;
+  isTotalsRow?: boolean;
+}
+
+const DiagonalRatioBox: React.FC<DiagonalRatioBoxProps> = ({
+  selectedValue,
+  totalValue,
+  selectedTitle,
+  totalTitle,
+  editable = false,
+  onSelectedChange,
+  onTotalChange,
+  isTotalsRow = false
+}) => {
+  const exceedsTotal = totalValue > 0 && selectedValue > totalValue;
+
+  return (
+    <div
+      className={`relative mx-auto w-[96px] h-[44px] rounded-lg border overflow-hidden select-none transition-colors ${
+        exceedsTotal
+          ? 'border-amber-400 bg-amber-50/30'
+          : isTotalsRow
+          ? 'border-slate-300 bg-white shadow-2xs'
+          : 'border-slate-300/90 bg-white hover:border-blue-400'
+      }`}
+    >
+      {/* Diagonal divider from bottom-left to top-right */}
+      <svg
+        className="pointer-events-none absolute inset-0 w-full h-full"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <line
+          x1="0"
+          y1="100"
+          x2="100"
+          y2="0"
+          stroke={exceedsTotal ? '#f59e0b' : '#cbd5e1'}
+          strokeWidth="1.6"
+        />
+      </svg>
+
+      {/* Top-Left: Selected / Cleared to next round */}
+      <div className="absolute top-0.5 left-1 w-[46px] h-[20px] flex items-center justify-start">
+        {editable ? (
+          <input
+            type="number"
+            min={0}
+            value={selectedValue}
+            title={selectedTitle}
+            aria-label={selectedTitle}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => onSelectedChange?.(toSafeNum(e.target.value))}
+            className="no-spinner w-full h-full px-1 rounded bg-transparent hover:bg-emerald-50/70 focus:bg-emerald-50 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-left text-[11px] font-bold text-emerald-700"
+          />
+        ) : (
+          <span
+            title={selectedTitle}
+            className="px-1 text-[11px] font-bold text-emerald-700 leading-none"
+          >
+            {selectedValue}
+          </span>
+        )}
+      </div>
+
+      {/* Bottom-Right: Total Done in this round */}
+      <div className="absolute bottom-0.5 right-1 w-[46px] h-[20px] flex items-center justify-end">
+        {editable ? (
+          <input
+            type="number"
+            min={0}
+            value={totalValue}
+            title={totalTitle}
+            aria-label={totalTitle}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => onTotalChange?.(toSafeNum(e.target.value))}
+            className="no-spinner w-full h-full px-1 rounded bg-transparent hover:bg-blue-50/70 focus:bg-blue-50 focus:outline-none focus:ring-1 focus:ring-blue-500 text-right text-[11px] font-bold text-slate-800"
+          />
+        ) : (
+          <span
+            title={totalTitle}
+            className="px-1 text-[11px] font-bold text-slate-900 leading-none"
+          >
+            {totalValue}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const InterviewTracker: React.FC = () => {
-  const { showToast, jobs } = useRecruitment();
+  const { showToast, jobs, candidates: atsCandidates, setPreviewResumeCandidate } = useRecruitment();
 
   const [activeTab, setActiveTab] = useState<TrackerTab>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
@@ -155,6 +262,8 @@ export const InterviewTracker: React.FC = () => {
   });
   const [dailyLogs, setDailyLogs] = useState<DailyUpdateLogEntry[]>([]);
   const [candidateEntries, setCandidateEntries] = useState<CandidateTrackerEntry[]>([]);
+  const lastLocalEditAtRef = useRef<number>(0);
+  const inFlightSavesRef = useRef<number>(0);
 
   // Filters for Update Log
   const [logRecruiterFilter, setLogRecruiterFilter] = useState<string>('all');
@@ -175,6 +284,53 @@ export const InterviewTracker: React.FC = () => {
   const [candPage, setCandPage] = useState<number>(1);
   const [candPageSize, setCandPageSize] = useState<number>(10);
 
+  // Shortlisted Candidates Popup State
+  const [shortlistModalTarget, setShortlistModalTarget] = useState<{ mode: 'row'; logId: string } | { mode: 'all' } | null>(null);
+  const [uploadingCvId, setUploadingCvId] = useState<string | null>(null);
+  const [cvPreviewTarget, setCvPreviewTarget] = useState<{
+    name: string;
+    fileName: string;
+    mime: string;
+    blobUrl: string;
+    docxHtml?: string;
+    loading?: boolean;
+  } | null>(null);
+  const [activeEvalTarget, setActiveEvalTarget] = useState<{
+    id: string;
+    sourceType: 'dailyLog' | 'candidateTracker';
+    logId?: string;
+    trackerId?: string;
+    name: string;
+    position?: string;
+    phone?: string;
+    email?: string;
+    evaluationFormData?: TrackerEvaluationFormData;
+    atsCandidate?: (typeof atsCandidates)[number];
+  } | null>(null);
+  const [newShortlistDraft, setNewShortlistDraft] = useState<{
+    candidateId: string;
+    name: string;
+    position: string;
+    phone: string;
+    cvGdriveUrl: string;
+    resumeCvId: string;
+    resumeUrl: string;
+    resumeFileName: string;
+    resumeFileData: string;
+    evaluationGdriveUrl: string;
+  }>({
+    candidateId: '',
+    name: '',
+    position: '',
+    phone: '',
+    cvGdriveUrl: '',
+    resumeCvId: '',
+    resumeUrl: '',
+    resumeFileName: '',
+    resumeFileData: '',
+    evaluationGdriveUrl: ''
+  });
+
   // Inline quick-add row state for Candidate Tracker
   const [isAddingCandidate, setIsAddingCandidate] = useState(false);
   const [newCandDraft, setNewCandDraft] = useState<Omit<CandidateTrackerEntry, 'id' | 'sNo'>>({
@@ -192,13 +348,32 @@ export const InterviewTracker: React.FC = () => {
     remarks: ''
   });
 
-  // Persist local cache whenever state updates
+  // Persist local cache whenever state updates (strip heavy legacy base64 payloads so localStorage never hits 5MB quota)
   const saveLocalCache = useCallback(
     (nextConfig: InterviewTrackerConfig, nextLogs: DailyUpdateLogEntry[], nextCands: CandidateTrackerEntry[]) => {
       try {
+        const lightweightLogs = nextLogs.map((l) => ({
+          ...l,
+          shortlistedCandidates: Array.isArray(l.shortlistedCandidates)
+            ? l.shortlistedCandidates.map((s) => ({
+                ...s,
+                resumeFileData:
+                  s.resumeCvId || (s.resumeFileData && s.resumeFileData.length > 150_000)
+                    ? ''
+                    : s.resumeFileData
+              }))
+            : []
+        }));
+        const lightweightCands = nextCands.map((c) => ({
+          ...c,
+          resumeFileData:
+            c.resumeCvId || (c.resumeFileData && c.resumeFileData.length > 150_000)
+              ? ''
+              : c.resumeFileData
+        }));
         localStorage.setItem(
           LOCAL_STORAGE_KEY,
-          JSON.stringify({ config: nextConfig, dailyLogs: nextLogs, candidateEntries: nextCands })
+          JSON.stringify({ config: nextConfig, dailyLogs: lightweightLogs, candidateEntries: lightweightCands })
         );
       } catch {
         // ignore quota errors
@@ -239,16 +414,44 @@ export const InterviewTracker: React.FC = () => {
     loadTrackerData();
   }, [loadTrackerData]);
 
-  // Real-time WebSocket sync
+  // Real-time WebSocket sync + serverless polling fallback (non-clobbering while typing)
   useEffect(() => {
     const socket = getSocket();
-    if (!socket) return;
-    const handleRemoteUpdate = () => {
+    const handleRemoteUpdate = (payload?: { scope?: string; entry?: any; deletedId?: string }) => {
+      if (inFlightSavesRef.current > 0 || Date.now() - lastLocalEditAtRef.current < 1500) {
+        return;
+      }
+      if (payload?.scope === 'dailyLogs' && payload.entry) {
+        setDailyLogs((prev) => {
+          const exists = prev.some((l) => l.id === payload.entry.id);
+          return exists
+            ? prev.map((l) => (l.id === payload.entry.id ? payload.entry : l))
+            : [...prev, payload.entry];
+        });
+        return;
+      }
+      if (payload?.scope === 'dailyLogs' && payload.deletedId) {
+        setDailyLogs((prev) => prev.filter((l) => l.id !== payload.deletedId));
+        return;
+      }
       loadTrackerData(true);
     };
-    socket.on('INTERVIEW_TRACKER_UPDATED', handleRemoteUpdate);
+
+    if (socket) {
+      socket.on('INTERVIEW_TRACKER_UPDATED', handleRemoteUpdate);
+    }
+
+    const pollTimer = setInterval(() => {
+      if (inFlightSavesRef.current === 0 && Date.now() - lastLocalEditAtRef.current > 2500) {
+        loadTrackerData(true);
+      }
+    }, 10000);
+
     return () => {
-      socket.off('INTERVIEW_TRACKER_UPDATED', handleRemoteUpdate);
+      if (socket) {
+        socket.off('INTERVIEW_TRACKER_UPDATED', handleRemoteUpdate);
+      }
+      clearInterval(pollTimer);
     };
   }, [loadTrackerData]);
 
@@ -302,6 +505,8 @@ export const InterviewTracker: React.FC = () => {
         acc.r1Done += toSafeNum(l.r1Done);
         acc.clearedToR2 += toSafeNum(l.clearedToR2);
         acc.r2Done += toSafeNum(l.r2Done);
+        acc.clearedToR3 += toSafeNum(l.clearedToR3);
+        acc.r3Done += toSafeNum(l.r3Done);
         acc.finallySelected += toSafeNum(l.finallySelected);
         acc.srcNaukri += toSafeNum(l.srcNaukri);
         acc.srcLinkedin += toSafeNum(l.srcLinkedin);
@@ -317,6 +522,8 @@ export const InterviewTracker: React.FC = () => {
         r1Done: 0,
         clearedToR2: 0,
         r2Done: 0,
+        clearedToR3: 0,
+        r3Done: 0,
         finallySelected: 0,
         srcNaukri: 0,
         srcLinkedin: 0,
@@ -331,8 +538,10 @@ export const InterviewTracker: React.FC = () => {
 
     const r1ToR2Conversion =
       funnel.r1Done > 0 ? ((funnel.clearedToR2 / funnel.r1Done) * 100).toFixed(1) : '0.0';
-    const r2ToSelectionConversion =
-      funnel.r2Done > 0 ? ((funnel.finallySelected / funnel.r2Done) * 100).toFixed(1) : '0.0';
+    const r2ToR3Conversion =
+      funnel.r2Done > 0 ? ((funnel.clearedToR3 / funnel.r2Done) * 100).toFixed(1) : '0.0';
+    const r3ToSelectionConversion =
+      funnel.r3Done > 0 ? ((funnel.finallySelected / funnel.r3Done) * 100).toFixed(1) : '0.0';
 
     const countFinalStatus = (label: string) =>
       dashboardCandidates.filter(
@@ -377,7 +586,8 @@ export const InterviewTracker: React.FC = () => {
       funnel,
       totalSourceCvs,
       r1ToR2Conversion,
-      r2ToSelectionConversion,
+      r2ToR3Conversion,
+      r3ToSelectionConversion,
       pipeline,
       closedSoFar,
       stillOpen,
@@ -388,6 +598,7 @@ export const InterviewTracker: React.FC = () => {
 
   // --- Handlers: Config ---
   const handleConfigChange = async (updates: Partial<InterviewTrackerConfig>) => {
+    lastLocalEditAtRef.current = Date.now();
     const nextConfig = { ...config, ...updates };
     setConfig(nextConfig);
     saveLocalCache(nextConfig, dailyLogs, candidateEntries);
@@ -400,6 +611,7 @@ export const InterviewTracker: React.FC = () => {
 
   // --- Handlers: Daily Update Log ---
   const handleAddDailyLog = async () => {
+    lastLocalEditAtRef.current = Date.now();
     const draft: DailyUpdateLogEntry = {
       id: `dlog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: getTodayIso(),
@@ -415,7 +627,10 @@ export const InterviewTracker: React.FC = () => {
       r1Done: 0,
       clearedToR2: 0,
       r2Done: 0,
+      clearedToR3: 0,
+      r3Done: 0,
       finallySelected: 0,
+      shortlistedCandidates: [],
       remarks: ''
     };
 
@@ -439,6 +654,7 @@ export const InterviewTracker: React.FC = () => {
     field: keyof DailyUpdateLogEntry,
     value: string | number
   ) => {
+    lastLocalEditAtRef.current = Date.now();
     const normalized =
       field === 'date' || field === 'submittedBy' || field === 'remarks'
         ? String(value)
@@ -456,6 +672,7 @@ export const InterviewTracker: React.FC = () => {
   };
 
   const handleDeleteDailyLog = async (id: string) => {
+    lastLocalEditAtRef.current = Date.now();
     const nextLogs = dailyLogs.filter((l) => l.id !== id);
     setDailyLogs(nextLogs);
     saveLocalCache(config, nextLogs, candidateEntries);
@@ -468,6 +685,465 @@ export const InterviewTracker: React.FC = () => {
     }
   };
 
+  // --- Handlers: Shortlisted Candidates Popup ---
+  const findAtsCandidate = useCallback(
+    (item: { candidateId?: string; name?: string }) => {
+      if (item.candidateId) {
+        const byId = atsCandidates.find((c) => c.id === item.candidateId);
+        if (byId) return byId;
+      }
+      const cleanName = (item.name || '').trim().toLowerCase();
+      if (!cleanName) return undefined;
+      return atsCandidates.find((c) => (c.name || '').trim().toLowerCase() === cleanName);
+    },
+    [atsCandidates]
+  );
+
+  const activeShortlistLog = useMemo(() => {
+    if (!shortlistModalTarget || shortlistModalTarget.mode !== 'row') return null;
+    return dailyLogs.find((l) => l.id === shortlistModalTarget.logId) || null;
+  }, [shortlistModalTarget, dailyLogs]);
+
+  // Combined view list for the Shortlisted Popup
+  type ModalShortlistItem = ShortlistedCandidateItem & {
+    sourceType: 'dailyLog' | 'candidateTracker';
+    logId?: string;
+    logDate?: string;
+    trackerId?: string;
+    atsCandidate?: (typeof atsCandidates)[number];
+  };
+
+  const modalShortlistedItems = useMemo<ModalShortlistItem[]>(() => {
+    if (!shortlistModalTarget) return [];
+
+    if (shortlistModalTarget.mode === 'row') {
+      const row = dailyLogs.find((l) => l.id === shortlistModalTarget.logId);
+      const list = Array.isArray(row?.shortlistedCandidates) ? row.shortlistedCandidates : [];
+      return list.map((item) => {
+        const ats = findAtsCandidate(item);
+        return {
+          ...item,
+          sourceType: 'dailyLog',
+          logId: row?.id || '',
+          logDate: row?.date || '',
+          phone: item.phone || ats?.phone || '',
+          position: item.position || ats?.jobAppliedFor || '',
+          atsCandidate: ats
+        };
+      });
+    }
+
+    // 'all' mode: aggregate from all dailyLogs + Selected/Joined Candidate Tracker rows (deduped)
+    const result: ModalShortlistItem[] = [];
+    const seen = new Set<string>();
+
+    dailyLogs.forEach((log) => {
+      const list = Array.isArray(log.shortlistedCandidates) ? log.shortlistedCandidates : [];
+      list.forEach((item) => {
+        const ats = findAtsCandidate(item);
+        const key = (item.name || '').trim().toLowerCase();
+        if (key) seen.add(key);
+        result.push({
+          ...item,
+          sourceType: 'dailyLog',
+          logId: log.id,
+          logDate: log.date,
+          phone: item.phone || ats?.phone || '',
+          position: item.position || ats?.jobAppliedFor || '',
+          atsCandidate: ats
+        });
+      });
+    });
+
+    candidateEntries
+      .filter((c) => ['Selected', 'Joined', 'R2 Cleared / Offer Pending'].includes((c.finalStatus || '').trim()))
+      .forEach((c) => {
+        const key = (c.candidateName || '').trim().toLowerCase();
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        const ats = findAtsCandidate({ candidateId: c.candidateId, name: c.candidateName });
+        result.push({
+          id: c.id,
+          candidateId: c.candidateId || ats?.id,
+          name: c.candidateName,
+          position: c.positionAppliedFor || ats?.jobAppliedFor || '',
+          phone: ats?.phone || '',
+          cvGdriveUrl: c.cvGdriveUrl || '',
+          resumeCvId: c.resumeCvId || '',
+          resumeUrl: c.resumeUrl || '',
+          resumeFileName: c.resumeFileName || '',
+          resumeFileData: c.resumeFileData || '',
+          evaluationGdriveUrl: c.evaluationGdriveUrl || '',
+          evaluationFormData: c.evaluationFormData,
+          sourceType: 'candidateTracker',
+          trackerId: c.id,
+          logDate: c.offerJoiningDate || c.r2InterviewDate || c.cvReceivedDate || '',
+          atsCandidate: ats
+        });
+      });
+
+    return result;
+  }, [shortlistModalTarget, dailyLogs, candidateEntries, findAtsCandidate]);
+
+  const persistRowShortlistedList = async (logId: string, nextList: ShortlistedCandidateItem[]) => {
+    lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    const targetRow = dailyLogs.find((l) => l.id === logId);
+    const nextFinallySelected = Math.max(Number(targetRow?.finallySelected ?? 0), nextList.length);
+
+    const nextLogs = dailyLogs.map((l) =>
+      l.id === logId
+        ? { ...l, shortlistedCandidates: nextList, finallySelected: nextFinallySelected }
+        : l
+    );
+    setDailyLogs(nextLogs);
+    saveLocalCache(config, nextLogs, candidateEntries);
+
+    let saved = true;
+    try {
+      const res = await interviewTrackerApi.updateDailyLog(logId, {
+        shortlistedCandidates: nextList,
+        finallySelected: nextFinallySelected
+      });
+      if (res?.entry) {
+        setDailyLogs((prev) => {
+          const synced = prev.map((l) => (l.id === logId ? res.entry : l));
+          saveLocalCache(config, synced, candidateEntries);
+          return synced;
+        });
+      }
+    } catch (err: any) {
+      saved = false;
+      showToast('error', 'Sync Failed', err?.message || 'Could not sync shortlisted list to database.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+    }
+    return saved;
+  };
+
+  const handleAddShortlistedCandidate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newShortlistDraft.name.trim()) {
+      showToast('warning', 'Candidate Name Required', 'Please enter or pick a candidate name.');
+      return;
+    }
+
+    const targetLogId =
+      shortlistModalTarget?.mode === 'row'
+        ? shortlistModalTarget.logId
+        : dailyLogs[dailyLogs.length - 1]?.id;
+
+    if (!targetLogId) {
+      showToast('warning', 'No Daily Log Row', 'Add a Daily Update Log row first to attach shortlisted candidates.');
+      return;
+    }
+
+    const existingRow = dailyLogs.find((l) => l.id === targetLogId);
+    const existingList = Array.isArray(existingRow?.shortlistedCandidates)
+      ? existingRow.shortlistedCandidates
+      : [];
+
+    const newItem: ShortlistedCandidateItem = {
+      id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      candidateId: newShortlistDraft.candidateId || '',
+      name: newShortlistDraft.name.trim(),
+      position: newShortlistDraft.position.trim(),
+      phone: newShortlistDraft.phone.trim(),
+      cvGdriveUrl: newShortlistDraft.cvGdriveUrl.trim(),
+      resumeCvId: newShortlistDraft.resumeCvId,
+      resumeUrl: newShortlistDraft.resumeUrl,
+      resumeFileName: newShortlistDraft.resumeFileName,
+      resumeFileData: newShortlistDraft.resumeFileData,
+      evaluationGdriveUrl: newShortlistDraft.evaluationGdriveUrl.trim()
+    };
+
+    await persistRowShortlistedList(targetLogId, [...existingList, newItem]);
+    setNewShortlistDraft({
+      candidateId: '',
+      name: '',
+      position: '',
+      phone: '',
+      cvGdriveUrl: '',
+      resumeCvId: '',
+      resumeUrl: '',
+      resumeFileName: '',
+      resumeFileData: '',
+      evaluationGdriveUrl: ''
+    });
+    showToast('success', 'Shortlisted Added', `${newItem.name} added to Shortlisted list.`);
+  };
+
+  const handleRemoveShortlistedCandidate = async (logId: string, itemId: string) => {
+    const existingRow = dailyLogs.find((l) => l.id === logId);
+    const existingList = Array.isArray(existingRow?.shortlistedCandidates)
+      ? existingRow.shortlistedCandidates
+      : [];
+    const nextList = existingList.filter((item) => item.id !== itemId);
+
+    lastLocalEditAtRef.current = Date.now();
+    const nextLogs = dailyLogs.map((l) =>
+      l.id === logId
+        ? { ...l, shortlistedCandidates: nextList, finallySelected: nextList.length }
+        : l
+    );
+    setDailyLogs(nextLogs);
+    saveLocalCache(config, nextLogs, candidateEntries);
+
+    try {
+      await interviewTrackerApi.updateDailyLog(logId, {
+        shortlistedCandidates: nextList,
+        finallySelected: nextList.length
+      });
+    } catch {
+      // local state already updated
+    }
+  };
+
+  const inferCvMimeFromFileName = (fileName: string, rawMime = '') => {
+    const clean = (rawMime || '').trim().toLowerCase();
+    if (clean && clean !== 'application/octet-stream' && clean !== 'binary/octet-stream') {
+      return clean;
+    }
+    const lower = (fileName || '').toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.docx')) {
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    }
+    if (lower.endsWith('.doc')) return 'application/msword';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return 'application/pdf';
+  };
+
+  const handleManualResumeUpload = async (
+    item: (typeof modalShortlistedItems)[number],
+    file?: File | null
+  ) => {
+    if (!file) return;
+    setUploadingCvId(item.id);
+    inFlightSavesRef.current += 1;
+    lastLocalEditAtRef.current = Date.now();
+    try {
+      const uploadRes = await interviewTrackerApi.uploadCandidateCv(file, {
+        candidateName: item.name,
+        candidateId: item.candidateId,
+        logId: item.sourceType === 'dailyLog' ? item.logId : undefined,
+        itemId: item.sourceType === 'dailyLog' ? item.id : undefined,
+        trackerId: item.sourceType === 'candidateTracker' ? item.trackerId : undefined
+      });
+
+      if (item.sourceType === 'dailyLog' && item.logId) {
+        if (uploadRes.dailyLogEntry && !uploadRes.fallbackDataUrl) {
+          setDailyLogs((prev) => {
+            const nextLogs = prev.map((l) => (l.id === item.logId ? uploadRes.dailyLogEntry! : l));
+            saveLocalCache(config, nextLogs, candidateEntries);
+            return nextLogs;
+          });
+        } else {
+          const row = dailyLogs.find((l) => l.id === item.logId);
+          const list = Array.isArray(row?.shortlistedCandidates) ? row.shortlistedCandidates : [];
+          const nextList = list.map((x) =>
+            x.id === item.id
+              ? {
+                  ...x,
+                  resumeCvId: uploadRes.cvId || '',
+                  resumeUrl: uploadRes.resumeUrl || '',
+                  resumeFileName: uploadRes.fileName,
+                  resumeFileData: uploadRes.fallbackDataUrl || ''
+                }
+              : x
+          );
+          const ok = await persistRowShortlistedList(item.logId, nextList);
+          if (!ok) return;
+        }
+      } else if (item.sourceType === 'candidateTracker' && item.trackerId) {
+        if (uploadRes.candidateEntry && !uploadRes.fallbackDataUrl) {
+          setCandidateEntries((prev) => {
+            const nextEntries = prev.map((c) =>
+              c.id === item.trackerId ? uploadRes.candidateEntry! : c
+            );
+            saveLocalCache(config, dailyLogs, nextEntries);
+            return nextEntries;
+          });
+        } else {
+          const payload = {
+            resumeCvId: uploadRes.cvId || '',
+            resumeUrl: uploadRes.resumeUrl || '',
+            resumeFileName: uploadRes.fileName,
+            resumeFileData: uploadRes.fallbackDataUrl || ''
+          };
+          const updated = await interviewTrackerApi.updateCandidateEntry(item.trackerId, payload);
+          const nextEntries = candidateEntries.map((c) =>
+            c.id === item.trackerId ? (updated?.entry || { ...c, ...payload }) : c
+          );
+          setCandidateEntries(nextEntries);
+          saveLocalCache(config, dailyLogs, nextEntries);
+        }
+      }
+      showToast('success', 'CV Saved in Real Time', `${uploadRes.fileName} uploaded and synced to ${item.name}.`);
+    } catch (err: any) {
+      showToast('error', 'CV Upload Failed', err?.message || 'Could not upload and save CV file.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      setUploadingCvId((curr) => (curr === item.id ? null : curr));
+    }
+  };
+
+  const closeCvPreview = () => {
+    if (cvPreviewTarget?.blobUrl) {
+      URL.revokeObjectURL(cvPreviewTarget.blobUrl);
+    }
+    setCvPreviewTarget(null);
+  };
+
+  const openBlobInViewer = async (
+    candidateName: string,
+    rawBlob: Blob,
+    fileName: string,
+    providedMime = ''
+  ) => {
+    const resolvedFileName = fileName || `${candidateName}_CV.pdf`;
+    const mime = inferCvMimeFromFileName(resolvedFileName, providedMime || rawBlob.type);
+    const arrayBuffer = await rawBlob.arrayBuffer();
+    const typedBlob = new Blob([arrayBuffer], { type: mime });
+    const blobUrl = URL.createObjectURL(typedBlob);
+
+    let docxHtml: string | undefined;
+    const isDocx =
+      /wordprocessingml/i.test(mime) || /\.docx$/i.test(resolvedFileName);
+    if (isDocx) {
+      try {
+        const mammothMod: any = await import('mammoth');
+        const convertToHtml = mammothMod?.convertToHtml || mammothMod?.default?.convertToHtml;
+        if (typeof convertToHtml === 'function') {
+          const result = await convertToHtml({ arrayBuffer });
+          docxHtml = result?.value || '<p>Empty Word document.</p>';
+        }
+      } catch {
+        docxHtml = undefined;
+      }
+    }
+
+    if (cvPreviewTarget?.blobUrl) {
+      URL.revokeObjectURL(cvPreviewTarget.blobUrl);
+    }
+    setCvPreviewTarget({
+      name: candidateName,
+      fileName: resolvedFileName,
+      mime,
+      blobUrl,
+      docxHtml,
+      loading: false
+    });
+  };
+
+  const openDataUrlInViewer = async (candidateName: string, dataUrl: string, fileName: string) => {
+    try {
+      const [header, base64] = dataUrl.split(',');
+      const mimeMatch = header?.match(/data:([^;]+);base64/i);
+      const mime = inferCvMimeFromFileName(fileName, mimeMatch?.[1] || '');
+      const binary = atob(base64 || '');
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      await openBlobInViewer(candidateName, blob, fileName, mime);
+    } catch {
+      showToast('error', 'Preview Error', 'Could not open uploaded resume file.');
+    }
+  };
+
+  const handleOpenCandidateCv = async (item: (typeof modalShortlistedItems)[number]) => {
+    if (item.resumeCvId || item.resumeUrl) {
+      const resolvedName = item.resumeFileName || `${item.name}_CV.pdf`;
+      setCvPreviewTarget((prev) => {
+        if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+        return {
+          name: item.name,
+          fileName: resolvedName,
+          mime: inferCvMimeFromFileName(resolvedName),
+          blobUrl: '',
+          loading: true
+        };
+      });
+      try {
+        const ref = item.resumeCvId || item.resumeUrl!;
+        const { blob, contentType, fileName } = await interviewTrackerApi.fetchCvBlob(ref);
+        await openBlobInViewer(item.name, blob, item.resumeFileName || fileName || resolvedName, contentType);
+      } catch (err: any) {
+        setCvPreviewTarget(null);
+        showToast('error', 'CV Load Failed', err?.message || 'Could not fetch uploaded CV from server.');
+      }
+      return;
+    }
+    if (item.resumeFileData) {
+      await openDataUrlInViewer(item.name, item.resumeFileData, item.resumeFileName || `${item.name}_CV`);
+      return;
+    }
+    const url = item.atsCandidate?.resumeUrl || item.cvGdriveUrl;
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (item.atsCandidate) {
+      setPreviewResumeCandidate(item.atsCandidate);
+      return;
+    }
+    showToast('info', 'No CV Uploaded Yet', 'Click Upload CV to manually upload this candidate’s resume.');
+  };
+
+  const handleOpenEvaluationForm = (item: (typeof modalShortlistedItems)[number]) => {
+    setActiveEvalTarget({
+      id: item.id,
+      sourceType: item.sourceType,
+      logId: item.logId,
+      trackerId: item.trackerId,
+      name: item.name,
+      position: item.position,
+      phone: item.phone,
+      email: item.email || item.atsCandidate?.email || '',
+      evaluationFormData: item.evaluationFormData,
+      atsCandidate: item.atsCandidate
+    });
+  };
+
+  const handleSaveEvaluationForm = async (formData: TrackerEvaluationFormData) => {
+    if (!activeEvalTarget) return;
+    if (activeEvalTarget.sourceType === 'dailyLog' && activeEvalTarget.logId) {
+      const row = dailyLogs.find((l) => l.id === activeEvalTarget.logId);
+      const list = Array.isArray(row?.shortlistedCandidates) ? row.shortlistedCandidates : [];
+      const nextList = list.map((x) =>
+        x.id === activeEvalTarget.id
+          ? {
+              ...x,
+              name: formData.candidateName || x.name,
+              position: formData.positionAppliedFor || x.position,
+              phone: formData.contactNumber || x.phone,
+              email: formData.emailId || x.email,
+              evaluationFormData: formData
+            }
+          : x
+      );
+      await persistRowShortlistedList(activeEvalTarget.logId, nextList);
+    } else if (activeEvalTarget.sourceType === 'candidateTracker' && activeEvalTarget.trackerId) {
+      lastLocalEditAtRef.current = Date.now();
+      const nextEntries = candidateEntries.map((c) =>
+        c.id === activeEvalTarget.trackerId ? { ...c, evaluationFormData: formData } : c
+      );
+      setCandidateEntries(nextEntries);
+      saveLocalCache(config, dailyLogs, nextEntries);
+      await interviewTrackerApi
+        .updateCandidateEntry(activeEvalTarget.trackerId, { evaluationFormData: formData } as any)
+        .catch(() => {});
+    }
+    setActiveEvalTarget((prev) => (prev ? { ...prev, evaluationFormData: formData } : null));
+    showToast('success', 'Evaluation Saved', `Evaluation form saved for ${formData.candidateName}.`);
+  };
+
   // --- Handlers: Candidate Tracker ---
   const handleCreateCandidateRow = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,6 +1152,7 @@ export const InterviewTracker: React.FC = () => {
       return;
     }
 
+    lastLocalEditAtRef.current = Date.now();
     const maxSNo = candidateEntries.reduce((max, c) => Math.max(max, Number(c.sNo) || 0), 0);
     const entry: CandidateTrackerEntry = {
       ...newCandDraft,
@@ -520,6 +1197,7 @@ export const InterviewTracker: React.FC = () => {
     field: keyof CandidateTrackerEntry,
     value: string
   ) => {
+    lastLocalEditAtRef.current = Date.now();
     const nextEntries = candidateEntries.map((c) => (c.id === id ? { ...c, [field]: value } : c));
     setCandidateEntries(nextEntries);
     saveLocalCache(config, dailyLogs, nextEntries);
@@ -532,6 +1210,7 @@ export const InterviewTracker: React.FC = () => {
   };
 
   const handleDeleteCandidateRow = async (id: string) => {
+    lastLocalEditAtRef.current = Date.now();
     const nextEntries = candidateEntries.filter((c) => c.id !== id);
     setCandidateEntries(nextEntries);
     saveLocalCache(config, dailyLogs, nextEntries);
@@ -617,6 +1296,8 @@ export const InterviewTracker: React.FC = () => {
         acc.r1Done += toSafeNum(l.r1Done);
         acc.clearedToR2 += toSafeNum(l.clearedToR2);
         acc.r2Done += toSafeNum(l.r2Done);
+        acc.clearedToR3 += toSafeNum(l.clearedToR3);
+        acc.r3Done += toSafeNum(l.r3Done);
         acc.finallySelected += toSafeNum(l.finallySelected);
         return acc;
       },
@@ -632,6 +1313,8 @@ export const InterviewTracker: React.FC = () => {
         r1Done: 0,
         clearedToR2: 0,
         r2Done: 0,
+        clearedToR3: 0,
+        r3Done: 0,
         finallySelected: 0
       }
     );
@@ -918,6 +1601,59 @@ export const InterviewTracker: React.FC = () => {
                     <span className="text-[11px] text-blue-100">From Daily Update Log</span>
                   </div>
 
+                  {/* Visual Round Funnel Boxes (Selected / Total) synced live from Daily Update Log */}
+                  <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-700">R1 Done</span>
+                      <DiagonalRatioBox
+                        selectedValue={dashboardMetrics.funnel.clearedToR2}
+                        totalValue={dashboardMetrics.funnel.r1Done}
+                        selectedTitle="Cleared to R2"
+                        totalTitle="Total R1 Done"
+                        isTotalsRow
+                      />
+                      <span className="text-[10px] text-slate-500">Cleared / Total</span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-700">R2 Done</span>
+                      <DiagonalRatioBox
+                        selectedValue={dashboardMetrics.funnel.clearedToR3}
+                        totalValue={dashboardMetrics.funnel.r2Done}
+                        selectedTitle="Cleared to R3"
+                        totalTitle="Total R2 Done"
+                        isTotalsRow
+                      />
+                      <span className="text-[10px] text-slate-500">Cleared / Total</span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-700">R3 Done</span>
+                      <DiagonalRatioBox
+                        selectedValue={dashboardMetrics.funnel.finallySelected}
+                        totalValue={dashboardMetrics.funnel.r3Done}
+                        selectedTitle="Finally Selected"
+                        totalTitle="Total R3 Done"
+                        isTotalsRow
+                      />
+                      <span className="text-[10px] text-slate-500">Selected / Total</span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-emerald-700">Shortlisted</span>
+                      <button
+                        type="button"
+                        onClick={() => setShortlistModalTarget({ mode: 'all' })}
+                        className="w-[96px] h-[44px] rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center gap-1.5 font-bold text-sm text-emerald-700 shadow-2xs transition cursor-pointer"
+                        title="Click to view all Shortlisted Candidates, CVs & Evaluation Forms"
+                      >
+                        <span>{dashboardMetrics.funnel.finallySelected}</span>
+                        <ExternalLink size={12} className="text-emerald-600" />
+                      </button>
+                      <span className="text-[10px] text-emerald-600 font-medium">Finalized • View List</span>
+                    </div>
+                  </div>
+
                   <div className="divide-y divide-slate-100 text-xs">
                     {[
                       { label: 'Total Calls Made', value: dashboardMetrics.funnel.totalCallsMade },
@@ -926,9 +1662,12 @@ export const InterviewTracker: React.FC = () => {
                       { label: 'R1 Interviews Done', value: dashboardMetrics.funnel.r1Done },
                       { label: 'Cleared to R2', value: dashboardMetrics.funnel.clearedToR2 },
                       { label: 'R2 Interviews Done', value: dashboardMetrics.funnel.r2Done },
+                      { label: 'Cleared to R3', value: dashboardMetrics.funnel.clearedToR3 },
+                      { label: 'R3 Interviews Done', value: dashboardMetrics.funnel.r3Done },
                       { label: 'Finally Selected', value: dashboardMetrics.funnel.finallySelected, highlight: true },
                       { label: 'R1 → R2 Conversion', value: `${dashboardMetrics.r1ToR2Conversion}%`, isPct: true },
-                      { label: 'R2 → Selection Conversion', value: `${dashboardMetrics.r2ToSelectionConversion}%`, isPct: true }
+                      { label: 'R2 → R3 Conversion', value: `${dashboardMetrics.r2ToR3Conversion}%`, isPct: true },
+                      { label: 'R3 → Selection Conversion', value: `${dashboardMetrics.r3ToSelectionConversion}%`, isPct: true }
                     ].map((row) => (
                       <div
                         key={row.label}
@@ -1144,9 +1883,9 @@ export const InterviewTracker: React.FC = () => {
                 </div>
               </div>
 
-              {/* 15-Column Spreadsheet Table */}
+              {/* 16-Column Spreadsheet Table with Diagonal-Split Round Funnel Boxes */}
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-xs min-w-[1320px]">
+                <table className="w-full border-collapse text-xs min-w-[1440px]">
                   <thead>
                     {/* Group Header Row */}
                     <tr className="bg-[#2b4c8c] text-white">
@@ -1157,7 +1896,13 @@ export const InterviewTracker: React.FC = () => {
                       >
                         Source Split — New CVs
                       </th>
-                      <th colSpan={6} className="py-1.5 px-2" />
+                      <th
+                        colSpan={4}
+                        className="py-1.5 px-2 text-center font-bold tracking-wide text-[10px] uppercase border-r border-blue-800/60 bg-[#1e3a6d]"
+                      >
+                        Interview Rounds (Selected / Total)
+                      </th>
+                      <th colSpan={2} className="py-1.5 px-2" />
                     </tr>
                     {/* Column Header Row */}
                     <tr className="bg-[#1e3a6d] text-white text-[11px] font-semibold">
@@ -1171,10 +1916,22 @@ export const InterviewTracker: React.FC = () => {
                       <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Apna</th>
                       <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-24 bg-[#24437a]">Src: Referrals</th>
                       <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Other</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20">R1 Done</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-22">Cleared to R2</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20">R2 Done</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-24">Finally Selected</th>
+                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                        <div>R1 Done</div>
+                        <div className="text-[9px] font-normal text-blue-200/90">Cleared / Total</div>
+                      </th>
+                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                        <div>R2 Done</div>
+                        <div className="text-[9px] font-normal text-blue-200/90">Cleared / Total</div>
+                      </th>
+                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                        <div>R3 Done</div>
+                        <div className="text-[9px] font-normal text-blue-200/90">Selected / Total</div>
+                      </th>
+                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                        <div>Shortlisted</div>
+                        <div className="text-[9px] font-normal text-emerald-200/90">Finalized • View List</div>
+                      </th>
                       <th className="py-2.5 px-2 border-r border-blue-800/50 text-left min-w-[200px]">Remarks</th>
                       <th className="py-2.5 px-2 text-center w-12">Del</th>
                     </tr>
@@ -1229,11 +1986,7 @@ export const InterviewTracker: React.FC = () => {
                               'srcLinkedin',
                               'srcApna',
                               'srcReferrals',
-                              'srcOther',
-                              'r1Done',
-                              'clearedToR2',
-                              'r2Done',
-                              'finallySelected'
+                              'srcOther'
                             ] as Array<keyof DailyUpdateLogEntry>
                           ).map((field) => (
                             <td
@@ -1252,6 +2005,77 @@ export const InterviewTracker: React.FC = () => {
                               />
                             </td>
                           ))}
+
+                          {/* R1 Done Diagonal Box: Cleared to R2 (top-left) / Total R1 Done (bottom-right) */}
+                          <td className="p-1.5 border-r border-slate-200/70 text-center">
+                            <DiagonalRatioBox
+                              selectedValue={Number(row.clearedToR2 ?? 0)}
+                              totalValue={Number(row.r1Done ?? 0)}
+                              selectedTitle="Selected / Cleared to R2"
+                              totalTitle="Total R1 Done"
+                              editable
+                              onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'clearedToR2', val)}
+                              onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r1Done', val)}
+                            />
+                          </td>
+
+                          {/* R2 Done Diagonal Box: Cleared to R3 (top-left) / Total R2 Done (bottom-right) */}
+                          <td className="p-1.5 border-r border-slate-200/70 text-center">
+                            <DiagonalRatioBox
+                              selectedValue={Number(row.clearedToR3 ?? 0)}
+                              totalValue={Number(row.r2Done ?? 0)}
+                              selectedTitle="Selected / Cleared to R3"
+                              totalTitle="Total R2 Done"
+                              editable
+                              onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'clearedToR3', val)}
+                              onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r2Done', val)}
+                            />
+                          </td>
+
+                          {/* R3 Done Diagonal Box: Finally Selected (top-left) / Total R3 Done (bottom-right) */}
+                          <td className="p-1.5 border-r border-slate-200/70 text-center">
+                            <DiagonalRatioBox
+                              selectedValue={Number(row.finallySelected ?? 0)}
+                              totalValue={Number(row.r3Done ?? 0)}
+                              selectedTitle="Selected / Finalized from R3"
+                              totalTitle="Total R3 Done"
+                              editable
+                              onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'finallySelected', val)}
+                              onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r3Done', val)}
+                            />
+                          </td>
+
+                          {/* Shortlisted (Finalized) Box — synced in real time & opens Shortlisted Candidates Popup */}
+                          <td className="p-1.5 border-r border-slate-200/70 text-center">
+                            <div className="mx-auto w-[108px] h-[44px] rounded-lg border border-emerald-200 bg-emerald-50/50 flex items-center overflow-hidden">
+                              <input
+                                type="number"
+                                min={0}
+                                value={Number(row.finallySelected ?? 0)}
+                                title="Shortlisted / Finalized Count"
+                                aria-label="Shortlisted Count"
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) =>
+                                  handleUpdateDailyLogField(row.id, 'finallySelected', toSafeNum(e.target.value))
+                                }
+                                className="no-spinner w-11 h-full px-1 bg-transparent focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-center font-bold text-emerald-700 border-r border-emerald-200/80"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShortlistModalTarget({ mode: 'row', logId: row.id })}
+                                className="flex-1 h-full px-1.5 flex items-center justify-center gap-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100/90 transition cursor-pointer"
+                                title="Open Shortlisted Candidates popup (CV & Evaluation Form)"
+                              >
+                                <Users size={11} className="shrink-0" />
+                                <span>
+                                  List
+                                  {Array.isArray(row.shortlistedCandidates) && row.shortlistedCandidates.length > 0
+                                    ? ` (${row.shortlistedCandidates.length})`
+                                    : ''}
+                                </span>
+                              </button>
+                            </div>
+                          </td>
                           <td className="p-1 border-r border-slate-200/70">
                             <input
                               type="text"
@@ -1290,10 +2114,44 @@ export const InterviewTracker: React.FC = () => {
                         <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcApna}</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcReferrals}</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcOther}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.r1Done}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.clearedToR2}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.r2Done}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center text-emerald-700">{filteredLogTotals.finallySelected}</td>
+                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <DiagonalRatioBox
+                            selectedValue={filteredLogTotals.clearedToR2}
+                            totalValue={filteredLogTotals.r1Done}
+                            selectedTitle="Total Cleared to R2"
+                            totalTitle="Total R1 Done"
+                            isTotalsRow
+                          />
+                        </td>
+                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <DiagonalRatioBox
+                            selectedValue={filteredLogTotals.clearedToR3}
+                            totalValue={filteredLogTotals.r2Done}
+                            selectedTitle="Total Cleared to R3"
+                            totalTitle="Total R2 Done"
+                            isTotalsRow
+                          />
+                        </td>
+                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <DiagonalRatioBox
+                            selectedValue={filteredLogTotals.finallySelected}
+                            totalValue={filteredLogTotals.r3Done}
+                            selectedTitle="Total Finalized from R3"
+                            totalTitle="Total R3 Done"
+                            isTotalsRow
+                          />
+                        </td>
+                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setShortlistModalTarget({ mode: 'all' })}
+                            className="mx-auto w-[108px] h-[44px] rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center gap-1.5 font-bold text-xs text-emerald-700 shadow-2xs transition cursor-pointer"
+                            title="Open all Shortlisted Candidates popup"
+                          >
+                            <span>{filteredLogTotals.finallySelected}</span>
+                            <span className="text-[10px] font-semibold underline">Shortlisted</span>
+                          </button>
+                        </td>
                         <td colSpan={2} className="py-2.5 px-2" />
                       </tr>
                     </tfoot>
@@ -1695,11 +2553,11 @@ export const InterviewTracker: React.FC = () => {
                                 row.r2Status || ''
                               )}`}
                             >
-                                {
-                                  R2_STATUS_OPTIONS.map((st) => (
-                                    <option key={st || 'blank'} value={st}>{st || '—'}</option>
-                                  ))
-                                }
+                              {
+                                R2_STATUS_OPTIONS.map((st) => (
+                                  <option key={st || 'blank'} value={st}>{st || '—'}</option>
+                                ))
+                              }
                             </select>
                           </td>
 
@@ -1790,6 +2648,371 @@ export const InterviewTracker: React.FC = () => {
             </div>
           )}
         </>
+      )}
+
+      {/* ================================================================= */}
+      {/* SHORTLISTED CANDIDATES POPUP MODAL (Eval Form + CV + Phone)       */}
+      {/* ================================================================= */}
+      {shortlistModalTarget && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-900">
+            {/* Modal Header */}
+            <div className="bg-[#1e3a6d] text-white px-5 py-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center">
+                  <Users size={16} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold tracking-wide uppercase flex items-center gap-2">
+                    <span>Shortlisted Candidates</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-100 text-[11px] font-bold border border-emerald-400/30">
+                      {modalShortlistedItems.length} Listed
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-blue-100/90">
+                    {shortlistModalTarget.mode === 'row' && activeShortlistLog
+                      ? `Daily Log: ${activeShortlistLog.date} • Click any candidate to open their Evaluation Form`
+                      : 'All Shortlisted Candidates — Click any candidate to open Evaluation Form, upload/open CV, or call'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShortlistModalTarget(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                title="Close popup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Manual Add Shortlisted Candidate Form (Manual CV Upload Only) */}
+            {(shortlistModalTarget.mode === 'row' || dailyLogs.length > 0) && (
+              <form
+                onSubmit={handleAddShortlistedCandidate}
+                className="px-5 py-3 bg-slate-50/70 border-b border-slate-200 space-y-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Candidate Name *"
+                    value={newShortlistDraft.name}
+                    onChange={(e) => setNewShortlistDraft((p) => ({ ...p, name: e.target.value }))}
+                    className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="Role / Position"
+                    value={newShortlistDraft.position}
+                    onChange={(e) => setNewShortlistDraft((p) => ({ ...p, position: e.target.value }))}
+                    className="w-40 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="Phone (Ph.)"
+                    value={newShortlistDraft.phone}
+                    onChange={(e) => setNewShortlistDraft((p) => ({ ...p, phone: e.target.value }))}
+                    className="w-36 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                  />
+
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold cursor-pointer transition">
+                    <Upload size={12} className={uploadingCvId === '__draft__' ? 'animate-bounce' : ''} />
+                    <span>
+                      {uploadingCvId === '__draft__'
+                        ? 'Uploading...'
+                        : newShortlistDraft.resumeFileName
+                          ? newShortlistDraft.resumeFileName.slice(0, 18)
+                          : 'Upload CV (HR)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setUploadingCvId('__draft__');
+                        try {
+                          const uploadRes = await interviewTrackerApi.uploadCandidateCv(file, {
+                            candidateName: newShortlistDraft.name.trim() || 'Shortlisted Candidate'
+                          });
+                          setNewShortlistDraft((p) => ({
+                            ...p,
+                            resumeCvId: uploadRes.cvId || '',
+                            resumeUrl: uploadRes.resumeUrl || '',
+                            resumeFileName: uploadRes.fileName,
+                            resumeFileData: uploadRes.fallbackDataUrl || ''
+                          }));
+                          showToast('success', 'CV Attached', `${uploadRes.fileName} uploaded and ready to save.`);
+                        } catch (err: any) {
+                          showToast('error', 'CV Upload Error', err?.message || 'Failed to upload CV.');
+                        } finally {
+                          setUploadingCvId((curr) => (curr === '__draft__' ? null : curr));
+                        }
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-4 py-1.5 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-white font-semibold shadow-2xs transition cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Add</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Numbered Shortlisted Candidates List — 2 Clean Options: 1) CV  2) Evaluation Form */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              {modalShortlistedItems.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 space-y-2">
+                  <Users size={30} className="mx-auto text-slate-300" />
+                  <p className="text-xs font-medium text-slate-600">
+                    No shortlisted candidates added yet.
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Add a shortlisted candidate above and upload their CV manually to manage their CV &amp; Evaluation Form.
+                  </p>
+                </div>
+              ) : (
+                <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-200">
+                  {modalShortlistedItems.map((item, idx) => {
+                    const hasSavedEval = Boolean(item.evaluationFormData);
+                    const hasCvFile = Boolean(
+                      item.resumeCvId || item.resumeUrl || item.resumeFileData
+                    );
+                    const hasAnyCv = Boolean(hasCvFile || item.atsCandidate?.resumeUrl || item.atsCandidate);
+                    const isUploadingThisCv = uploadingCvId === item.id;
+
+                    return (
+                      <div key={`${item.id}-${idx}`} className="bg-white hover:bg-indigo-50/35 transition-colors">
+                        <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                          {/* Serial Number + Candidate Name & Phone */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEvaluationForm(item)}
+                            className="flex items-center gap-3 min-w-[200px] flex-1 text-left group cursor-pointer"
+                            title="Click to open Interview Evaluation Form"
+                          >
+                            <span className="w-6 h-6 rounded-full bg-[#1e3a6d] group-hover:bg-indigo-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0 transition-colors">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 group-hover:text-indigo-700 truncate flex items-center gap-1.5 transition-colors">
+                                <span className="underline-offset-2 group-hover:underline">{item.name}</span>
+                                {hasSavedEval && (
+                                  <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-700 text-[9px] font-bold">
+                                    Eval Filled
+                                  </span>
+                                )}
+                                {item.resumeFileName && (
+                                  <span className="px-1.5 py-0.2 rounded bg-blue-100 text-blue-700 text-[9px] font-semibold truncate max-w-[140px]">
+                                    {item.resumeFileName}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {item.position || 'Shortlisted Candidate'}
+                                {item.phone ? ` • Ph: ${item.phone}` : ''}
+                                {item.logDate ? ` • ${item.logDate}` : ''}
+                              </div>
+                            </div>
+                          </button>
+
+                          {/* Strictly 2 Options: Option 1 = CV (View CV + Manual HR Upload), Option 2 = Evaluation Form */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {/* Option 1: CV (View CV + Manual HR Upload) */}
+                            <div className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/70 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCandidateCv(item)}
+                                className={`px-2.5 py-1.5 flex items-center gap-1.5 font-semibold transition cursor-pointer ${
+                                  hasAnyCv
+                                    ? 'text-blue-700 hover:bg-blue-100'
+                                    : 'text-slate-400 hover:bg-slate-100'
+                                }`}
+                                title={hasAnyCv ? 'View uploaded CV' : 'Upload a CV first to view'}
+                              >
+                                <Eye size={13} />
+                                <span>View CV</span>
+                              </button>
+                              <label
+                                className={`px-2.5 py-1.5 border-l border-blue-200 font-semibold flex items-center gap-1 transition ${
+                                  isUploadingThisCv
+                                    ? 'bg-blue-100 text-blue-700 cursor-wait'
+                                    : 'text-blue-700 hover:bg-blue-100 cursor-pointer'
+                                }`}
+                                title="Upload CV manually (HR Team)"
+                              >
+                                {isUploadingThisCv ? (
+                                  <RefreshCw size={12} className="animate-spin" />
+                                ) : (
+                                  <Upload size={12} />
+                                )}
+                                <span>
+                                  {isUploadingThisCv ? 'Saving...' : hasCvFile ? 'Replace CV' : 'Upload CV'}
+                                </span>
+                                <input
+                                  type="file"
+                                  disabled={isUploadingThisCv}
+                                  accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    handleManualResumeUpload(item, file);
+                                  }}
+                                />
+                              </label>
+                            </div>
+
+                            {/* Option 2: Evaluation Form */}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEvaluationForm(item)}
+                              className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 flex items-center gap-1.5 text-indigo-700 hover:bg-indigo-100 font-semibold transition cursor-pointer"
+                              title="Open Editable Interview Evaluation Form"
+                            >
+                              <FileSpreadsheet size={13} />
+                              <span>Evaluation Form</span>
+                            </button>
+
+                            {/* Remove (for daily log items) */}
+                            {item.sourceType === 'dailyLog' && item.logId && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveShortlistedCandidate(item.logId!, item.id)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                title="Remove from Shortlisted"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* IN-APP CV / RESUME VIEWER MODAL                                   */}
+      {/* ================================================================= */}
+      {cvPreviewTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-slate-900/75 backdrop-blur-xs">
+          <div className="bg-white border border-slate-300 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden text-slate-900">
+            <div className="bg-[#1e3a6d] text-white px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText size={16} className="shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold truncate">{cvPreviewTarget.name} — Candidate CV</h3>
+                  <p className="text-[11px] text-blue-100/90 truncate">{cvPreviewTarget.fileName}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {cvPreviewTarget.blobUrl && (
+                  <>
+                    <a
+                      href={cvPreviewTarget.blobUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition"
+                    >
+                      <ExternalLink size={12} />
+                      <span>Open Tab</span>
+                    </a>
+                    <a
+                      href={cvPreviewTarget.blobUrl}
+                      download={cvPreviewTarget.fileName}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white text-[#1e3a6d] hover:bg-blue-50 font-semibold text-xs transition"
+                    >
+                      <Download size={12} />
+                      <span>Download CV</span>
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={closeCvPreview}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                  title="Close CV viewer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 bg-slate-100">
+              {cvPreviewTarget.loading ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3 max-w-md mx-auto my-8">
+                  <RefreshCw size={28} className="mx-auto text-blue-600 animate-spin" />
+                  <p className="text-xs font-semibold text-slate-700">Loading Candidate CV...</p>
+                </div>
+              ) : cvPreviewTarget.docxHtml ? (
+                <div
+                  className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 sm:p-8 max-w-3xl mx-auto text-xs leading-relaxed prose prose-sm max-w-none"
+                  dangerouslySetInnerHTML={{ __html: cvPreviewTarget.docxHtml }}
+                />
+              ) : cvPreviewTarget.mime.startsWith('image/') ? (
+                <img
+                  src={cvPreviewTarget.blobUrl}
+                  alt={cvPreviewTarget.fileName}
+                  className="max-w-full max-h-[74vh] mx-auto rounded-xl shadow-sm bg-white"
+                />
+              ) : cvPreviewTarget.mime === 'application/pdf' || /\.pdf$/i.test(cvPreviewTarget.fileName) ? (
+                <iframe
+                  src={cvPreviewTarget.blobUrl}
+                  title={cvPreviewTarget.fileName}
+                  className="w-full h-[74vh] rounded-xl border border-slate-200 bg-white"
+                />
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3 max-w-md mx-auto my-8">
+                  <FileText size={32} className="mx-auto text-blue-600" />
+                  <p className="text-xs font-semibold text-slate-800">{cvPreviewTarget.fileName}</p>
+                  <p className="text-[11px] text-slate-500">
+                    This file format cannot be previewed inline. Use Download CV above to view it on your device.
+                  </p>
+                  <a
+                    href={cvPreviewTarget.blobUrl}
+                    download={cvPreviewTarget.fileName}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition"
+                  >
+                    <Download size={13} />
+                    <span>Download CV</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* EDITABLE INTERVIEW EVALUATION FORM MODAL                          */}
+      {/* ================================================================= */}
+      {activeEvalTarget && (
+        <TrackerEvaluationFormModal
+          candidateName={activeEvalTarget.name}
+          position={activeEvalTarget.position}
+          phone={activeEvalTarget.phone}
+          email={activeEvalTarget.email}
+          initialData={activeEvalTarget.evaluationFormData}
+          atsCandidate={activeEvalTarget.atsCandidate}
+          onSave={handleSaveEvaluationForm}
+          onClose={() => setActiveEvalTarget(null)}
+        />
       )}
 
       {/* Shared Datalists for fast autocomplete */}

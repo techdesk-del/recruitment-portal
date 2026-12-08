@@ -343,12 +343,69 @@ export type TrackerFinalStatus =
   | 'Hold'
   | 'Pending'
   | 'Offered Not accepted';
+  
 
 export interface InterviewTrackerConfig {
   id: string;
   reportingMonth: string;
   reportingYear: number;
   monthlyHiringTarget: number;
+  evaluationFormGdriveUrl?: string;
+}
+
+export interface ShortlistedCandidateItem {
+  id: string;
+  candidateId?: string;
+  name: string;
+  position?: string;
+  phone?: string;
+  email?: string;
+  cvGdriveUrl?: string;
+  resumeCvId?: string;
+  resumeUrl?: string;
+  resumeFileName?: string;
+  resumeFileData?: string;
+  evaluationGdriveUrl?: string;
+  evaluationFormData?: TrackerEvaluationFormData;
+}
+
+export interface TrackerEvalCriterion {
+  rp: number;
+  yt: number;
+  sy: number;
+  ss: number;
+  comments: string;
+}
+
+export interface TrackerEvaluationFormData {
+  candidateName: string;
+  conductedBy: string;
+  interviewDate: string;
+  interviewStartTime: string;
+  contactNumber: string;
+  emailId: string;
+  positionAppliedFor: string;
+  noticePeriod: string;
+  currentSalary: string;
+  expectedSalary: string;
+  coreValues: TrackerEvalCriterion;
+  personality: TrackerEvalCriterion;
+  communication: TrackerEvalCriterion;
+  adaptability: TrackerEvalCriterion;
+  technical: TrackerEvalCriterion;
+  overallImpression: TrackerEvalCriterion;
+  positives: [string, string, string];
+  negatives: [string, string, string];
+  overallRecommendation: 'strong_hire' | 'hire' | 'neutral' | 'do_not_hire';
+  finalComments: string;
+  selectedResult: '' | 'Yes' | 'No' | 'On Hold';
+  dateOfJoining: string;
+  offeredCtc: string;
+  finalHrResult: string;
+  directorApproval: '' | 'Approved' | 'Not Approved';
+  directorSignature: string;
+  directorSignDate: string;
+  updatedAt?: string;
 }
 
 export interface DailyUpdateLogEntry {
@@ -366,7 +423,10 @@ export interface DailyUpdateLogEntry {
   r1Done: number;
   clearedToR2: number;
   r2Done: number;
+  clearedToR3?: number;
+  r3Done?: number;
   finallySelected: number;
+  shortlistedCandidates?: ShortlistedCandidateItem[];
   remarks: string;
 }
 
@@ -386,6 +446,13 @@ export interface CandidateTrackerEntry {
   offerJoiningDate: string; // YYYY-MM-DD
   recruiter: string;
   remarks: string;
+  cvGdriveUrl?: string;
+  resumeCvId?: string;
+  resumeUrl?: string;
+  resumeFileName?: string;
+  resumeFileData?: string;
+  evaluationGdriveUrl?: string;
+  evaluationFormData?: TrackerEvaluationFormData;
 }
 
 export interface InterviewTrackerState {

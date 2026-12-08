@@ -1,13 +1,33 @@
 import mongoose from 'mongoose';
 
+const DEFAULT_EVAL_GDOC_URL =
+  'https://docs.google.com/document/d/1MilgzGLXLgY1nrxpwcMH5xBQvOaIA6Oi/edit?usp=sharing&ouid=116022720453662101644&rtpof=true&sd=true';
+
 const TrackerConfigSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true, default: 'default' },
   reportingMonth: { type: String, default: 'November' },
   reportingYear: { type: Number, default: 2026 },
-  monthlyHiringTarget: { type: Number, default: 10, min: 0 }
+  monthlyHiringTarget: { type: Number, default: 10, min: 0 },
+  evaluationFormGdriveUrl: { type: String, default: DEFAULT_EVAL_GDOC_URL }
 }, {
   timestamps: true
 });
+
+const ShortlistedCandidateItemSchema = new mongoose.Schema({
+  id: { type: String, required: true },
+  candidateId: { type: String, default: '' },
+  name: { type: String, required: true, trim: true },
+  position: { type: String, default: '' },
+  phone: { type: String, default: '' },
+  email: { type: String, default: '' },
+  cvGdriveUrl: { type: String, default: '' },
+  resumeCvId: { type: String, default: '' },
+  resumeUrl: { type: String, default: '' },
+  resumeFileName: { type: String, default: '' },
+  resumeFileData: { type: String, default: '' },
+  evaluationGdriveUrl: { type: String, default: '' },
+  evaluationFormData: { type: mongoose.Schema.Types.Mixed, default: undefined }
+}, { _id: false, strict: false });
 
 const DailyUpdateLogSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true, index: true },
@@ -24,7 +44,10 @@ const DailyUpdateLogSchema = new mongoose.Schema({
   r1Done: { type: Number, default: 0, min: 0 },
   clearedToR2: { type: Number, default: 0, min: 0 },
   r2Done: { type: Number, default: 0, min: 0 },
+  clearedToR3: { type: Number, default: 0, min: 0 },
+  r3Done: { type: Number, default: 0, min: 0 },
   finallySelected: { type: Number, default: 0, min: 0 },
+  shortlistedCandidates: [ShortlistedCandidateItemSchema],
   remarks: { type: String, default: '' }
 }, {
   timestamps: true,
@@ -48,13 +71,32 @@ const CandidateTrackerEntrySchema = new mongoose.Schema({
   finalStatus: { type: String, default: '' },
   offerJoiningDate: { type: String, default: '' },
   recruiter: { type: String, default: '' },
-  remarks: { type: String, default: '' }
+  remarks: { type: String, default: '' },
+  resumeCvId: { type: String, default: '' },
+  resumeUrl: { type: String, default: '' },
+  resumeFileName: { type: String, default: '' },
+  resumeFileData: { type: String, default: '' }
 }, {
   timestamps: true,
   strict: false
 });
 
 CandidateTrackerEntrySchema.index({ sNo: 1, createdAt: 1 });
+
+const TrackerResumeSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true, index: true },
+  candidateName: { type: String, default: '' },
+  candidateId: { type: String, default: '' },
+  logId: { type: String, default: '' },
+  itemId: { type: String, default: '' },
+  trackerId: { type: String, default: '' },
+  fileName: { type: String, required: true },
+  mimeType: { type: String, default: 'application/pdf' },
+  size: { type: Number, default: 0 },
+  data: { type: Buffer, required: true }
+}, {
+  timestamps: true
+});
 
 export const TrackerConfig =
   mongoose.models.TrackerConfig || mongoose.model('TrackerConfig', TrackerConfigSchema);
@@ -64,3 +106,6 @@ export const DailyUpdateLog =
 
 export const CandidateTrackerEntry =
   mongoose.models.CandidateTrackerEntry || mongoose.model('CandidateTrackerEntry', CandidateTrackerEntrySchema);
+
+export const TrackerResume =
+  mongoose.models.TrackerResume || mongoose.model('TrackerResume', TrackerResumeSchema);

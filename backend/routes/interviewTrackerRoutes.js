@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import {
   getInterviewTracker,
   updateTrackerConfig,
@@ -9,13 +9,29 @@ import {
   updateCandidateTrackerEntry,
   deleteCandidateTrackerEntry,
   syncCandidatesFromAts,
-  exportInterviewTrackerExcel
+  exportInterviewTrackerExcel,
+  uploadCandidateCv,
+  getCandidateCv
 } from '../controllers/interviewTrackerController.js';
 
 const router = Router();
 
+const rawCvParser = express.raw({
+  type: [
+    'application/octet-stream',
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'image/*'
+  ],
+  limit: '15mb'
+});
+
 router.get('/', getInterviewTracker);
 router.patch('/config', updateTrackerConfig);
+
+router.post('/cv/upload', rawCvParser, uploadCandidateCv);
+router.get('/cv/:cvId', getCandidateCv);
 
 router.post('/daily-logs', createDailyLog);
 router.patch('/daily-logs/:id', updateDailyLog);

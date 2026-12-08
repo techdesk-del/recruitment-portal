@@ -587,6 +587,113 @@ export const interviewTrackerApi = {
     };
   },
 
+  uploadCandidatePhoto: async (
+    file: File,
+    meta: {
+      candidateName?: string;
+      candidateId?: string;
+      logId?: string;
+      itemId?: string;
+      trackerId?: string;
+    } = {}
+  ): Promise<{
+    success: boolean;
+    photoId: string;
+    fileName: string;
+    mimeType: string;
+    size: number;
+    photoUrl: string;
+    fallbackDataUrl?: string;
+    dailyLogEntry?: DailyUpdateLogEntry | null;
+    candidateEntry?: CandidateTrackerEntry | null;
+  }> => {
+    const lower = file.name.toLowerCase();
+    const mime =
+      file.type && file.type.startsWith('image/')
+        ? file.type
+        : lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg';
+
+    if (!mime.startsWith('image/')) {
+      throw new Error('Please choose a JPG, PNG, or WEBP passport photo.');
+    }
+
+    const isCloudOrigin =
+      typeof window !== 'undefined' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const maxBytes = isCloudOrigin ? 4.3 * 1024 * 1024 : 6 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      throw new Error('Passport photo must be under 4.3 MB.');
+    }
+
+    const token = typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_KEY) : null;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+      'X-Mime-Type': encodeURIComponent(mime),
+      'X-Candidate-Name': encodeURIComponent(meta.candidateName || ''),
+      'X-Candidate-Id': encodeURIComponent(meta.candidateId || ''),
+      'X-Log-Id': encodeURIComponent(meta.logId || ''),
+      'X-Item-Id': encodeURIComponent(meta.itemId || ''),
+      'X-Tracker-Id': encodeURIComponent(meta.trackerId || '')
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(`${BASE_URL}/api/interview-tracker/photo/upload`, {
+      method: 'POST',
+      headers,
+      body: file
+    });
+
+    if (res.status === 404) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const raw = String(reader.result || '');
+          const idx = raw.indexOf(',');
+          resolve(idx === -1 ? raw : `data:${mime};base64,${raw.slice(idx + 1)}`);
+        };
+        reader.onerror = () => reject(new Error('Failed to read passport photo.'));
+        reader.readAsDataURL(file);
+      });
+      return {
+        success: true,
+        photoId: '',
+        fileName: file.name,
+        mimeType: mime,
+        size: file.size,
+        photoUrl: '',
+        fallbackDataUrl: dataUrl
+      };
+    }
+
+    if (!res.ok) {
+      let errorDetail = res.statusText;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error) errorDetail = errJson.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(errorDetail || `Photo upload failed (${res.status})`);
+    }
+    return res.json();
+  },
+
+  getMediaUrl: (pathOrUrl?: string) => {
+    if (!pathOrUrl) return '';
+    if (pathOrUrl.startsWith('http') || pathOrUrl.startsWith('data:') || pathOrUrl.startsWith('blob:')) {
+      return pathOrUrl;
+    }
+    return `${BASE_URL}${pathOrUrl}`;
+  },
+
   getExportExcelUrl: () => `${BASE_URL}/api/interview-tracker/export/excel`
 };
 

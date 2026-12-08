@@ -58,6 +58,8 @@ function sanitizeShortlistedList(list) {
     .map((item, idx) => {
       const resumeCvId = String(item.resumeCvId || '').trim();
       const resumeUrl = String(item.resumeUrl || (resumeCvId ? `/api/interview-tracker/cv/${resumeCvId}` : '')).trim();
+      const photoId = String(item.photoId || '').trim();
+      const photoUrl = String(item.photoUrl || (photoId ? `/api/interview-tracker/photo/${photoId}` : '')).trim();
       return {
         id: String(item.id || `sl-${Date.now()}-${idx}`),
         candidateId: String(item.candidateId || ''),
@@ -70,6 +72,10 @@ function sanitizeShortlistedList(list) {
         resumeUrl,
         resumeFileName: String(item.resumeFileName || '').trim(),
         resumeFileData: resumeCvId ? '' : (typeof item.resumeFileData === 'string' ? item.resumeFileData : ''),
+        photoId,
+        photoUrl,
+        photoFileName: String(item.photoFileName || '').trim(),
+        photoData: photoId ? '' : (typeof item.photoData === 'string' ? item.photoData : ''),
         evaluationGdriveUrl: String(item.evaluationGdriveUrl || '').trim(),
         ...(item.evaluationFormData && typeof item.evaluationFormData === 'object'
           ? { evaluationFormData: item.evaluationFormData }
@@ -413,7 +419,9 @@ export async function updateCandidateTrackerEntry(req, res) {
     const stringFields = [
       'candidateName', 'positionAppliedFor', 'source',
       'r1Status', 'r2Status', 'finalStatus', 'recruiter', 'remarks',
-      'cvGdriveUrl', 'resumeCvId', 'resumeUrl', 'resumeFileName', 'resumeFileData', 'evaluationGdriveUrl'
+      'cvGdriveUrl', 'resumeCvId', 'resumeUrl', 'resumeFileName', 'resumeFileData',
+      'photoId', 'photoUrl', 'photoFileName', 'photoData',
+      'evaluationGdriveUrl'
     ];
     const dateFields = ['cvReceivedDate', 'r1InterviewDate', 'r2InterviewDate', 'offerJoiningDate'];
 
@@ -1118,5 +1126,216 @@ export async function getCandidateCv(req, res) {
   } catch (err) {
     console.error('Error fetching candidate CV:', err);
     return res.status(500).json({ error: 'Failed to load CV file' });
+  }
+}
+
+// POST /api/interview-tracker/photo/upload
+export async function uploadCandidatePhoto(req, res) {
+  try {
+    let buffer = null;
+    let fileName = '';
+    let mimeType = '';
+    let candidateName = '';
+    let candidateId = '';
+    let logId = '';
+    let itemId = '';
+    let trackerId = '';
+
+    if (Buffer.isBuffer(req.body)) {
+      buffer = req.body;
+      const decodeHeader = (val) => {
+        if (!val) return '';
+        try {
+          return decodeURIComponent(String(val));
+        } catch {
+          return String(val);
+        }
+      };
+      fileName = decodeHeader(req.headers['x-file-name']) || 'passport_photo.jpg';
+      mimeType = decodeHeader(req.headers['x-mime-type']) || String(req.headers['content-type'] || '');
+      candidateName = decodeHeader(req.headers['x-candidate-name']);
+      candidateId = decodeHeader(req.headers['x-candidate-id']);
+      logId = decodeHeader(req.headers['x-log-id']);
+      itemId = decodeHeader(req.headers['x-item-id']);
+      trackerId = decodeHeader(req.headers['x-tracker-id']);
+    } else if (req.body && typeof req.body === 'object') {
+      const body = req.body;
+      fileName = String(body.fileName || 'passport_photo.jpg').trim();
+      mimeType = String(body.mimeType || '').trim();
+      candidateName = String(body.candidateName || '').trim();
+      candidateId = String(body.candidateId || '').trim();
+      logId = String(body.logId || '').trim();
+      itemId = String(body.itemId || '').trim();
+      trackerId = String(body.trackerId || '').trim();
+
+      const dataUrl = String(body.dataUrl || '');
+      if (dataUrl.includes(',')) {
+        const [header, b64] = dataUrl.split(',');
+        const headerMime = header?.match(/data:([^;]+);base64/i)?.[1];
+        if (!mimeType && headerMime) mimeType = headerMime;
+        buffer = Buffer.from(b64 || '', 'base64');
+      } else if (body.base64) {
+        buffer = Buffer.from(String(body.base64), 'base64');
+      }
+    }
+
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: 'Uploaded photo file is empty or invalid.' });
+    }
+    if (buffer.length > 6 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Passport photo exceeds 6 MB limit.' });
+    }
+
+    const safeFileName = String(fileName || 'passport_photo.jpg').trim();
+    const resolvedMime = inferCvMimeType(safeFileName, mimeType);
+    if (!resolvedMime.startsWith('image/')) {
+      return res.status(400).json({ error: 'Please upload an image file (JPG, PNG, or WEBP).' });
+    }
+
+    const photoId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const photoUrl = `/api/interview-tracker/photo/${photoId}`;
+
+    const photoPayload = {
+      id: photoId,
+      candidateName,
+      candidateId,
+      logId,
+      itemId,
+      trackerId,
+      fileName: safeFileName,
+      mimeType: resolvedMime,
+      size: buffer.length,
+      data: buffer
+    };
+
+    inMemoryCvStore.set(photoId, photoPayload);
+    if (inMemoryCvStore.size > 50) {
+      const oldestKey = inMemoryCvStore.keys().next().value;
+      if (oldestKey) inMemoryCvStore.delete(oldestKey);
+    }
+
+    await ensureDBConnected();
+    const dbReady = getMongoConnectionStatus();
+    if (dbReady) {
+      await TrackerResume.findOneAndUpdate(
+        { id: photoId },
+        { $set: photoPayload },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    }
+
+    let updatedLogEntry = null;
+    let updatedCandEntry = null;
+
+    if (logId && itemId) {
+      let row = dbReady ? await DailyUpdateLog.findOne({ id: logId }).lean() : null;
+      if (!row) {
+        row = inMemoryDailyLogs.find((l) => l.id === logId) || null;
+      }
+
+      if (row) {
+        const list = Array.isArray(row.shortlistedCandidates) ? row.shortlistedCandidates : [];
+        let oldPhotoId = '';
+        let found = false;
+        const nextList = list.map((s) => {
+          if (s.id === itemId) {
+            found = true;
+            oldPhotoId = s.photoId || '';
+            return {
+              ...s,
+              photoId,
+              photoUrl,
+              photoFileName: safeFileName,
+              photoData: ''
+            };
+          }
+          return s;
+        });
+
+        if (found) {
+          const sanitizedList = sanitizeShortlistedList(nextList);
+          const nextFinallySelected = Math.max(toSafeNumber(row.finallySelected), sanitizedList.length);
+
+          if (dbReady) {
+            updatedLogEntry = await DailyUpdateLog.findOneAndUpdate(
+              { id: logId },
+              { $set: { shortlistedCandidates: sanitizedList, finallySelected: nextFinallySelected } },
+              { new: true }
+            ).lean();
+            if (oldPhotoId && oldPhotoId !== photoId) {
+              TrackerResume.deleteOne({ id: oldPhotoId }).catch(() => {});
+            }
+          }
+
+          if (!updatedLogEntry) {
+            updatedLogEntry = {
+              ...row,
+              shortlistedCandidates: sanitizedList,
+              finallySelected: nextFinallySelected
+            };
+          }
+
+          inMemoryDailyLogs = inMemoryDailyLogs.map((l) => (l.id === logId ? updatedLogEntry : l));
+          broadcastTrackerUpdated({ scope: 'dailyLogs', entry: updatedLogEntry });
+        }
+      }
+    }
+
+    if (trackerId) {
+      let existingCand = dbReady ? await CandidateTrackerEntry.findOne({ id: trackerId }).lean() : null;
+      if (!existingCand) {
+        existingCand = inMemoryCandidateEntries.find((c) => c.id === trackerId) || null;
+      }
+      const oldPhotoId = existingCand?.photoId || '';
+
+      if (dbReady && existingCand) {
+        updatedCandEntry = await CandidateTrackerEntry.findOneAndUpdate(
+          { id: trackerId },
+          {
+            $set: {
+              photoId,
+              photoUrl,
+              photoFileName: safeFileName,
+              photoData: ''
+            }
+          },
+          { new: true }
+        ).lean();
+        if (oldPhotoId && oldPhotoId !== photoId) {
+          TrackerResume.deleteOne({ id: oldPhotoId }).catch(() => {});
+        }
+      }
+
+      if (!updatedCandEntry && existingCand) {
+        updatedCandEntry = {
+          ...existingCand,
+          photoId,
+          photoUrl,
+          photoFileName: safeFileName,
+          photoData: ''
+        };
+      }
+
+      if (updatedCandEntry) {
+        inMemoryCandidateEntries = inMemoryCandidateEntries.map((c) =>
+          c.id === trackerId ? updatedCandEntry : c
+        );
+        broadcastTrackerUpdated({ scope: 'candidateEntries', entry: updatedCandEntry });
+      }
+    }
+
+    return res.status(201).json({
+      success: true,
+      photoId,
+      fileName: safeFileName,
+      mimeType: resolvedMime,
+      size: buffer.length,
+      photoUrl,
+      dailyLogEntry: updatedLogEntry,
+      candidateEntry: updatedCandEntry
+    });
+  } catch (err) {
+    console.error('Error uploading candidate photo:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to upload passport photo' });
   }
 }

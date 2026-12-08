@@ -25,6 +25,10 @@ const ShortlistedCandidateItemSchema = new mongoose.Schema({
   resumeUrl: { type: String, default: '' },
   resumeFileName: { type: String, default: '' },
   resumeFileData: { type: String, default: '' },
+  photoId: { type: String, default: '' },
+  photoUrl: { type: String, default: '' },
+  photoFileName: { type: String, default: '' },
+  photoData: { type: String, default: '' },
   evaluationGdriveUrl: { type: String, default: '' },
   evaluationFormData: { type: mongoose.Schema.Types.Mixed, default: undefined }
 }, { _id: false, strict: false });
@@ -75,7 +79,11 @@ const CandidateTrackerEntrySchema = new mongoose.Schema({
   resumeCvId: { type: String, default: '' },
   resumeUrl: { type: String, default: '' },
   resumeFileName: { type: String, default: '' },
-  resumeFileData: { type: String, default: '' }
+  resumeFileData: { type: String, default: '' },
+  photoId: { type: String, default: '' },
+  photoUrl: { type: String, default: '' },
+  photoFileName: { type: String, default: '' },
+  photoData: { type: String, default: '' }
 }, {
   timestamps: true,
   strict: false

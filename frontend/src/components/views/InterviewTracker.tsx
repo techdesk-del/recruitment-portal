@@ -19,7 +19,8 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Upload,
-  Eye
+  Eye,
+  Camera
 } from 'lucide-react';
 import {
   InterviewTrackerConfig,
@@ -287,6 +288,7 @@ export const InterviewTracker: React.FC = () => {
   // Shortlisted Candidates Popup State
   const [shortlistModalTarget, setShortlistModalTarget] = useState<{ mode: 'row'; logId: string } | { mode: 'all' } | null>(null);
   const [uploadingCvId, setUploadingCvId] = useState<string | null>(null);
+  const [uploadingPhotoId, setUploadingPhotoId] = useState<string | null>(null);
   const [cvPreviewTarget, setCvPreviewTarget] = useState<{
     name: string;
     fileName: string;
@@ -317,6 +319,10 @@ export const InterviewTracker: React.FC = () => {
     resumeUrl: string;
     resumeFileName: string;
     resumeFileData: string;
+    photoId: string;
+    photoUrl: string;
+    photoFileName: string;
+    photoData: string;
     evaluationGdriveUrl: string;
   }>({
     candidateId: '',
@@ -328,6 +334,10 @@ export const InterviewTracker: React.FC = () => {
     resumeUrl: '',
     resumeFileName: '',
     resumeFileData: '',
+    photoId: '',
+    photoUrl: '',
+    photoFileName: '',
+    photoData: '',
     evaluationGdriveUrl: ''
   });
 
@@ -360,7 +370,11 @@ export const InterviewTracker: React.FC = () => {
                 resumeFileData:
                   s.resumeCvId || (s.resumeFileData && s.resumeFileData.length > 150_000)
                     ? ''
-                    : s.resumeFileData
+                    : s.resumeFileData,
+                photoData:
+                  s.photoId || (s.photoData && s.photoData.length > 150_000)
+                    ? ''
+                    : s.photoData
               }))
             : []
         }));
@@ -369,7 +383,11 @@ export const InterviewTracker: React.FC = () => {
           resumeFileData:
             c.resumeCvId || (c.resumeFileData && c.resumeFileData.length > 150_000)
               ? ''
-              : c.resumeFileData
+              : c.resumeFileData,
+          photoData:
+            c.photoId || (c.photoData && c.photoData.length > 150_000)
+              ? ''
+              : c.photoData
         }));
         localStorage.setItem(
           LOCAL_STORAGE_KEY,
@@ -773,6 +791,10 @@ export const InterviewTracker: React.FC = () => {
           resumeUrl: c.resumeUrl || '',
           resumeFileName: c.resumeFileName || '',
           resumeFileData: c.resumeFileData || '',
+          photoId: c.photoId || '',
+          photoUrl: c.photoUrl || '',
+          photoFileName: c.photoFileName || '',
+          photoData: c.photoData || '',
           evaluationGdriveUrl: c.evaluationGdriveUrl || '',
           evaluationFormData: c.evaluationFormData,
           sourceType: 'candidateTracker',
@@ -855,6 +877,10 @@ export const InterviewTracker: React.FC = () => {
       resumeUrl: newShortlistDraft.resumeUrl,
       resumeFileName: newShortlistDraft.resumeFileName,
       resumeFileData: newShortlistDraft.resumeFileData,
+      photoId: newShortlistDraft.photoId,
+      photoUrl: newShortlistDraft.photoUrl,
+      photoFileName: newShortlistDraft.photoFileName,
+      photoData: newShortlistDraft.photoData,
       evaluationGdriveUrl: newShortlistDraft.evaluationGdriveUrl.trim()
     };
 
@@ -869,6 +895,10 @@ export const InterviewTracker: React.FC = () => {
       resumeUrl: '',
       resumeFileName: '',
       resumeFileData: '',
+      photoId: '',
+      photoUrl: '',
+      photoFileName: '',
+      photoData: '',
       evaluationGdriveUrl: ''
     });
     showToast('success', 'Shortlisted Added', `${newItem.name} added to Shortlisted list.`);
@@ -990,6 +1020,111 @@ export const InterviewTracker: React.FC = () => {
       inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
       setUploadingCvId((curr) => (curr === item.id ? null : curr));
     }
+  };
+
+  const handleManualPhotoUpload = async (
+    item: (typeof modalShortlistedItems)[number],
+    file?: File | null
+  ) => {
+    if (!file) return;
+    setUploadingPhotoId(item.id);
+    inFlightSavesRef.current += 1;
+    lastLocalEditAtRef.current = Date.now();
+    try {
+      const uploadRes = await interviewTrackerApi.uploadCandidatePhoto(file, {
+        candidateName: item.name,
+        candidateId: item.candidateId,
+        logId: item.sourceType === 'dailyLog' ? item.logId : undefined,
+        itemId: item.sourceType === 'dailyLog' ? item.id : undefined,
+        trackerId: item.sourceType === 'candidateTracker' ? item.trackerId : undefined
+      });
+
+      if (item.sourceType === 'dailyLog' && item.logId) {
+        if (uploadRes.dailyLogEntry && !uploadRes.fallbackDataUrl) {
+          setDailyLogs((prev) => {
+            const nextLogs = prev.map((l) => (l.id === item.logId ? uploadRes.dailyLogEntry! : l));
+            saveLocalCache(config, nextLogs, candidateEntries);
+            return nextLogs;
+          });
+        } else {
+          const row = dailyLogs.find((l) => l.id === item.logId);
+          const list = Array.isArray(row?.shortlistedCandidates) ? row.shortlistedCandidates : [];
+          const nextList = list.map((x) =>
+            x.id === item.id
+              ? {
+                  ...x,
+                  photoId: uploadRes.photoId || '',
+                  photoUrl: uploadRes.photoUrl || '',
+                  photoFileName: uploadRes.fileName,
+                  photoData: uploadRes.fallbackDataUrl || ''
+                }
+              : x
+          );
+          const ok = await persistRowShortlistedList(item.logId, nextList);
+          if (!ok) return;
+        }
+      } else if (item.sourceType === 'candidateTracker' && item.trackerId) {
+        if (uploadRes.candidateEntry && !uploadRes.fallbackDataUrl) {
+          setCandidateEntries((prev) => {
+            const nextEntries = prev.map((c) =>
+              c.id === item.trackerId ? uploadRes.candidateEntry! : c
+            );
+            saveLocalCache(config, dailyLogs, nextEntries);
+            return nextEntries;
+          });
+        } else {
+          const payload = {
+            photoId: uploadRes.photoId || '',
+            photoUrl: uploadRes.photoUrl || '',
+            photoFileName: uploadRes.fileName,
+            photoData: uploadRes.fallbackDataUrl || ''
+          };
+          const updated = await interviewTrackerApi.updateCandidateEntry(item.trackerId, payload);
+          const nextEntries = candidateEntries.map((c) =>
+            c.id === item.trackerId ? (updated?.entry || { ...c, ...payload }) : c
+          );
+          setCandidateEntries(nextEntries);
+          saveLocalCache(config, dailyLogs, nextEntries);
+        }
+      }
+      showToast('success', 'Passport Photo Saved', `Passport photo saved in real time for ${item.name}.`);
+    } catch (err: any) {
+      showToast('error', 'Photo Upload Failed', err?.message || 'Could not upload passport photo.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      setUploadingPhotoId((curr) => (curr === item.id ? null : curr));
+    }
+  };
+
+  const handleOpenCandidatePhoto = async (item: (typeof modalShortlistedItems)[number]) => {
+    const fileName = item.photoFileName || `${item.name}_passport_photo.jpg`;
+    if (item.photoId || item.photoUrl) {
+      setCvPreviewTarget((prev) => {
+        if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+        return {
+          name: `${item.name} (Passport Photo)`,
+          fileName,
+          mime: inferCvMimeFromFileName(fileName, 'image/jpeg'),
+          blobUrl: '',
+          loading: true
+        };
+      });
+      try {
+        const ref = item.photoId || item.photoUrl!;
+        const { blob, contentType } = await interviewTrackerApi.fetchCvBlob(ref);
+        await openBlobInViewer(`${item.name} (Passport Photo)`, blob, fileName, contentType || 'image/jpeg');
+      } catch (err: any) {
+        setCvPreviewTarget(null);
+        showToast('error', 'Photo Load Failed', err?.message || 'Could not load passport photo.');
+      }
+      return;
+    }
+    if (item.photoData) {
+      await openDataUrlInViewer(`${item.name} (Passport Photo)`, item.photoData, fileName);
+      return;
+    }
+    showToast('info', 'No Photo Uploaded', 'Click Passport Photo to upload a passport-size photo.');
   };
 
   const closeCvPreview = () => {
@@ -2758,6 +2893,56 @@ export const InterviewTracker: React.FC = () => {
                     />
                   </label>
 
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold cursor-pointer transition">
+                    {newShortlistDraft.photoUrl || newShortlistDraft.photoData ? (
+                      <img
+                        src={
+                          newShortlistDraft.photoData ||
+                          interviewTrackerApi.getMediaUrl(newShortlistDraft.photoUrl)
+                        }
+                        alt="Passport preview"
+                        className="w-4 h-5 rounded-xs object-cover border border-amber-300"
+                      />
+                    ) : (
+                      <Camera size={12} className={uploadingPhotoId === '__draft__' ? 'animate-bounce' : ''} />
+                    )}
+                    <span>
+                      {uploadingPhotoId === '__draft__'
+                        ? 'Uploading...'
+                        : newShortlistDraft.photoFileName
+                          ? 'Photo Ready'
+                          : 'Passport Photo'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setUploadingPhotoId('__draft__');
+                        try {
+                          const uploadRes = await interviewTrackerApi.uploadCandidatePhoto(file, {
+                            candidateName: newShortlistDraft.name.trim() || 'Shortlisted Candidate'
+                          });
+                          setNewShortlistDraft((p) => ({
+                            ...p,
+                            photoId: uploadRes.photoId || '',
+                            photoUrl: uploadRes.photoUrl || '',
+                            photoFileName: uploadRes.fileName,
+                            photoData: uploadRes.fallbackDataUrl || ''
+                          }));
+                          showToast('success', 'Passport Photo Ready', `${uploadRes.fileName} attached.`);
+                        } catch (err: any) {
+                          showToast('error', 'Photo Upload Error', err?.message || 'Failed to upload photo.');
+                        } finally {
+                          setUploadingPhotoId((curr) => (curr === '__draft__' ? null : curr));
+                        }
+                      }}
+                    />
+                  </label>
+
                   <button
                     type="submit"
                     className="inline-flex items-center gap-1 px-4 py-1.5 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-white font-semibold shadow-2xs transition cursor-pointer"
@@ -2790,21 +2975,63 @@ export const InterviewTracker: React.FC = () => {
                     );
                     const hasAnyCv = Boolean(hasCvFile || item.atsCandidate?.resumeUrl || item.atsCandidate);
                     const isUploadingThisCv = uploadingCvId === item.id;
+                    const photoSrc = item.photoData || interviewTrackerApi.getMediaUrl(item.photoUrl);
+                    const hasPhoto = Boolean(photoSrc);
+                    const isUploadingThisPhoto = uploadingPhotoId === item.id;
 
                     return (
                       <div key={`${item.id}-${idx}`} className="bg-white hover:bg-indigo-50/35 transition-colors">
                         <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                          {/* Serial Number + Candidate Name & Phone */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEvaluationForm(item)}
-                            className="flex items-center gap-3 min-w-[200px] flex-1 text-left group cursor-pointer"
-                            title="Click to open Interview Evaluation Form"
-                          >
-                            <span className="w-6 h-6 rounded-full bg-[#1e3a6d] group-hover:bg-indigo-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0 transition-colors">
+                          {/* Serial Number + Passport Photo Thumbnail + Candidate Name & Phone */}
+                          <div className="flex items-center gap-3 min-w-[220px] flex-1">
+                            <span className="w-6 h-6 rounded-full bg-[#1e3a6d] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
                               {idx + 1}
                             </span>
-                            <div className="min-w-0">
+
+                            {/* Passport-size photo thumbnail (35x45 ratio) */}
+                            {hasPhoto ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCandidatePhoto(item)}
+                                className="w-9 h-11 rounded-md border border-slate-300 bg-slate-50 overflow-hidden shrink-0 shadow-2xs hover:ring-2 hover:ring-blue-400 transition cursor-pointer"
+                                title="Click to view passport-size photo"
+                              >
+                                <img
+                                  src={photoSrc}
+                                  alt={`${item.name} passport photo`}
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              </button>
+                            ) : (
+                              <label
+                                className="w-9 h-11 rounded-md border border-dashed border-slate-300 bg-slate-50 hover:bg-amber-50 hover:border-amber-400 flex flex-col items-center justify-center text-slate-400 hover:text-amber-600 shrink-0 cursor-pointer transition"
+                                title="Upload Passport Size Photo"
+                              >
+                                {isUploadingThisPhoto ? (
+                                  <RefreshCw size={12} className="animate-spin text-amber-600" />
+                                ) : (
+                                  <Camera size={13} />
+                                )}
+                                <input
+                                  type="file"
+                                  disabled={isUploadingThisPhoto}
+                                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    handleManualPhotoUpload(item, file);
+                                  }}
+                                />
+                              </label>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEvaluationForm(item)}
+                              className="min-w-0 flex-1 text-left group cursor-pointer"
+                              title="Click to open Interview Evaluation Form"
+                            >
                               <div className="font-bold text-slate-900 group-hover:text-indigo-700 truncate flex items-center gap-1.5 transition-colors">
                                 <span className="underline-offset-2 group-hover:underline">{item.name}</span>
                                 {hasSavedEval && (
@@ -2823,11 +3050,46 @@ export const InterviewTracker: React.FC = () => {
                                 {item.phone ? ` • Ph: ${item.phone}` : ''}
                                 {item.logDate ? ` • ${item.logDate}` : ''}
                               </div>
-                            </div>
-                          </button>
+                            </button>
+                          </div>
 
-                          {/* Strictly 2 Options: Option 1 = CV (View CV + Manual HR Upload), Option 2 = Evaluation Form */}
+                          {/* Actions: Passport Photo + CV (View/Upload) + Evaluation Form */}
                           <div className="flex flex-wrap items-center gap-2">
+                            {/* Passport Size Photo Upload Button */}
+                            <label
+                              className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 transition ${
+                                isUploadingThisPhoto
+                                  ? 'border-amber-300 bg-amber-100 text-amber-800 cursor-wait'
+                                  : hasPhoto
+                                    ? 'border-amber-200 bg-amber-50/80 text-amber-800 hover:bg-amber-100 cursor-pointer'
+                                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 cursor-pointer'
+                              }`}
+                              title={hasPhoto ? 'Change Passport Size Photo' : 'Upload Passport Size Photo'}
+                            >
+                              {isUploadingThisPhoto ? (
+                                <RefreshCw size={12} className="animate-spin" />
+                              ) : (
+                                <Camera size={13} />
+                              )}
+                              <span>
+                                {isUploadingThisPhoto
+                                  ? 'Saving...'
+                                  : hasPhoto
+                                    ? 'Change Photo'
+                                    : 'Passport Photo'}
+                              </span>
+                              <input
+                                type="file"
+                                disabled={isUploadingThisPhoto}
+                                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  handleManualPhotoUpload(item, file);
+                                }}
+                              />
+                            </label>
                             {/* Option 1: CV (View CV + Manual HR Upload) */}
                             <div className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/70 overflow-hidden">
                               <button

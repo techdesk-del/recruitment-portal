@@ -365,6 +365,10 @@ export interface ShortlistedCandidateItem {
   resumeUrl?: string;
   resumeFileName?: string;
   resumeFileData?: string;
+  photoId?: string;
+  photoUrl?: string;
+  photoFileName?: string;
+  photoData?: string;
   evaluationGdriveUrl?: string;
   evaluationFormData?: TrackerEvaluationFormData;
 }
@@ -451,6 +455,10 @@ export interface CandidateTrackerEntry {
   resumeUrl?: string;
   resumeFileName?: string;
   resumeFileData?: string;
+  photoId?: string;
+  photoUrl?: string;
+  photoFileName?: string;
+  photoData?: string;
   evaluationGdriveUrl?: string;
   evaluationFormData?: TrackerEvaluationFormData;
 }

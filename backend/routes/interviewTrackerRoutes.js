@@ -11,6 +11,7 @@ import {
   syncCandidatesFromAts,
   exportInterviewTrackerExcel,
   uploadCandidateCv,
+  uploadCandidatePhoto,
   getCandidateCv
 } from '../controllers/interviewTrackerController.js';
 
@@ -31,7 +32,9 @@ router.get('/', getInterviewTracker);
 router.patch('/config', updateTrackerConfig);
 
 router.post('/cv/upload', rawCvParser, uploadCandidateCv);
+router.post('/photo/upload', rawCvParser, uploadCandidatePhoto);
 router.get('/cv/:cvId', getCandidateCv);
+router.get('/photo/:cvId', getCandidateCv);
 
 router.post('/daily-logs', createDailyLog);
 router.patch('/daily-logs/:id', updateDailyLog);

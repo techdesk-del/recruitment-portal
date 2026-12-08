@@ -253,6 +253,8 @@ export const InterviewTracker: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TrackerTab>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncingAts, setIsSyncingAts] = useState(false);
+  const [isSavingDb, setIsSavingDb] = useState(false);
+  const [dbConnected, setDbConnected] = useState(true);
   const [filterByReportingMonth, setFilterByReportingMonth] = useState(false);
 
   const [config, setConfig] = useState<InterviewTrackerConfig>({
@@ -408,6 +410,9 @@ export const InterviewTracker: React.FC = () => {
         setConfig(data.config);
         setDailyLogs(Array.isArray(data.dailyLogs) ? data.dailyLogs : []);
         setCandidateEntries(Array.isArray(data.candidateEntries) ? data.candidateEntries : []);
+        if (typeof (data as any).dbConnected === 'boolean') {
+          setDbConnected((data as any).dbConnected);
+        }
         saveLocalCache(data.config, data.dailyLogs || [], data.candidateEntries || []);
       }
     } catch {
@@ -435,8 +440,12 @@ export const InterviewTracker: React.FC = () => {
   // Real-time WebSocket sync + serverless polling fallback (non-clobbering while typing)
   useEffect(() => {
     const socket = getSocket();
-    const handleRemoteUpdate = (payload?: { scope?: string; entry?: any; deletedId?: string }) => {
+    const handleRemoteUpdate = (payload?: { scope?: string; config?: any; entry?: any; deletedId?: string }) => {
       if (inFlightSavesRef.current > 0 || Date.now() - lastLocalEditAtRef.current < 1500) {
+        return;
+      }
+      if (payload?.scope === 'config' && payload.config) {
+        setConfig(payload.config);
         return;
       }
       if (payload?.scope === 'dailyLogs' && payload.entry) {
@@ -450,6 +459,19 @@ export const InterviewTracker: React.FC = () => {
       }
       if (payload?.scope === 'dailyLogs' && payload.deletedId) {
         setDailyLogs((prev) => prev.filter((l) => l.id !== payload.deletedId));
+        return;
+      }
+      if (payload?.scope === 'candidateEntries' && payload.entry) {
+        setCandidateEntries((prev) => {
+          const exists = prev.some((c) => c.id === payload.entry.id);
+          return exists
+            ? prev.map((c) => (c.id === payload.entry.id ? payload.entry : c))
+            : [...prev, payload.entry];
+        });
+        return;
+      }
+      if (payload?.scope === 'candidateEntries' && payload.deletedId) {
+        setCandidateEntries((prev) => prev.filter((c) => c.id !== payload.deletedId));
         return;
       }
       loadTrackerData(true);
@@ -617,19 +639,32 @@ export const InterviewTracker: React.FC = () => {
   // --- Handlers: Config ---
   const handleConfigChange = async (updates: Partial<InterviewTrackerConfig>) => {
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const nextConfig = { ...config, ...updates };
     setConfig(nextConfig);
     saveLocalCache(nextConfig, dailyLogs, candidateEntries);
     try {
-      await interviewTrackerApi.updateConfig(updates);
-    } catch {
-      // optimistic local persistence remains
+      const res = await interviewTrackerApi.updateConfig(updates);
+      if (res?.config) {
+        setConfig(res.config);
+        saveLocalCache(res.config, dailyLogs, candidateEntries);
+      }
+      setDbConnected(true);
+    } catch (err: any) {
+      showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not save config to MongoDB.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
   // --- Handlers: Daily Update Log ---
   const handleAddDailyLog = async () => {
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const draft: DailyUpdateLogEntry = {
       id: `dlog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: getTodayIso(),
@@ -659,11 +694,20 @@ export const InterviewTracker: React.FC = () => {
     try {
       const res = await interviewTrackerApi.createDailyLog(draft);
       if (res?.entry) {
-        setDailyLogs((prev) => prev.map((l) => (l.id === draft.id ? res.entry : l)));
+        setDailyLogs((prev) => {
+          const synced = prev.map((l) => (l.id === draft.id ? res.entry : l));
+          saveLocalCache(config, synced, candidateEntries);
+          return synced;
+        });
       }
-      showToast('success', 'Daily Row Added', 'New daily update log entry created.');
-    } catch {
-      showToast('info', 'Saved Locally', 'Daily log saved locally; will sync when server is online.');
+      setDbConnected(true);
+      showToast('success', 'Daily Row Saved', 'New daily update log synced to MongoDB.');
+    } catch (err: any) {
+      showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not save daily log to MongoDB.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
@@ -673,6 +717,8 @@ export const InterviewTracker: React.FC = () => {
     value: string | number
   ) => {
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const normalized =
       field === 'date' || field === 'submittedBy' || field === 'remarks'
         ? String(value)
@@ -684,22 +730,34 @@ export const InterviewTracker: React.FC = () => {
 
     try {
       await interviewTrackerApi.updateDailyLog(id, { [field]: normalized });
-    } catch {
-      // local state already updated
+      setDbConnected(true);
+    } catch (err: any) {
+      showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not save daily log edit.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
   const handleDeleteDailyLog = async (id: string) => {
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const nextLogs = dailyLogs.filter((l) => l.id !== id);
     setDailyLogs(nextLogs);
     saveLocalCache(config, nextLogs, candidateEntries);
 
     try {
       await interviewTrackerApi.deleteDailyLog(id);
-      showToast('info', 'Row Deleted', 'Daily update log entry removed.');
-    } catch {
-      // local state already updated
+      setDbConnected(true);
+      showToast('info', 'Row Deleted', 'Daily update log removed from MongoDB.');
+    } catch (err: any) {
+      showToast('error', 'Delete Sync Failed', err?.message || 'Could not delete daily log from MongoDB.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
@@ -912,6 +970,8 @@ export const InterviewTracker: React.FC = () => {
     const nextList = existingList.filter((item) => item.id !== itemId);
 
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const nextLogs = dailyLogs.map((l) =>
       l.id === logId
         ? { ...l, shortlistedCandidates: nextList, finallySelected: nextList.length }
@@ -921,12 +981,24 @@ export const InterviewTracker: React.FC = () => {
     saveLocalCache(config, nextLogs, candidateEntries);
 
     try {
-      await interviewTrackerApi.updateDailyLog(logId, {
+      const res = await interviewTrackerApi.updateDailyLog(logId, {
         shortlistedCandidates: nextList,
         finallySelected: nextList.length
       });
-    } catch {
-      // local state already updated
+      if (res?.entry) {
+        setDailyLogs((prev) => {
+          const synced = prev.map((l) => (l.id === logId ? res.entry : l));
+          saveLocalCache(config, synced, candidateEntries);
+          return synced;
+        });
+      }
+      setDbConnected(true);
+    } catch (err: any) {
+      showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not remove shortlisted candidate from MongoDB.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
@@ -1266,17 +1338,36 @@ export const InterviewTracker: React.FC = () => {
       await persistRowShortlistedList(activeEvalTarget.logId, nextList);
     } else if (activeEvalTarget.sourceType === 'candidateTracker' && activeEvalTarget.trackerId) {
       lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current += 1;
+      setIsSavingDb(true);
       const nextEntries = candidateEntries.map((c) =>
         c.id === activeEvalTarget.trackerId ? { ...c, evaluationFormData: formData } : c
       );
       setCandidateEntries(nextEntries);
       saveLocalCache(config, dailyLogs, nextEntries);
-      await interviewTrackerApi
-        .updateCandidateEntry(activeEvalTarget.trackerId, { evaluationFormData: formData } as any)
-        .catch(() => {});
+      try {
+        const res = await interviewTrackerApi.updateCandidateEntry(activeEvalTarget.trackerId, {
+          evaluationFormData: formData
+        } as any);
+        if (res?.entry) {
+          setCandidateEntries((prev) => {
+            const synced = prev.map((c) => (c.id === activeEvalTarget.trackerId ? res.entry : c));
+            saveLocalCache(config, dailyLogs, synced);
+            return synced;
+          });
+        }
+        setDbConnected(true);
+      } catch (err: any) {
+        showToast('error', 'Evaluation Sync Failed', err?.message || 'Could not save evaluation form to MongoDB.');
+        return;
+      } finally {
+        lastLocalEditAtRef.current = Date.now();
+        inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+        if (inFlightSavesRef.current === 0) setIsSavingDb(false);
+      }
     }
     setActiveEvalTarget((prev) => (prev ? { ...prev, evaluationFormData: formData } : null));
-    showToast('success', 'Evaluation Saved', `Evaluation form saved for ${formData.candidateName}.`);
+    showToast('success', 'Evaluation Saved', `Evaluation form saved in MongoDB for ${formData.candidateName}.`);
   };
 
   // --- Handlers: Candidate Tracker ---
@@ -1288,6 +1379,8 @@ export const InterviewTracker: React.FC = () => {
     }
 
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const maxSNo = candidateEntries.reduce((max, c) => Math.max(max, Number(c.sNo) || 0), 0);
     const entry: CandidateTrackerEntry = {
       ...newCandDraft,
@@ -1319,11 +1412,20 @@ export const InterviewTracker: React.FC = () => {
     try {
       const res = await interviewTrackerApi.createCandidateEntry(entry);
       if (res?.entry) {
-        setCandidateEntries((prev) => prev.map((c) => (c.id === entry.id ? res.entry : c)));
+        setCandidateEntries((prev) => {
+          const synced = prev.map((c) => (c.id === entry.id ? res.entry : c));
+          saveLocalCache(config, dailyLogs, synced);
+          return synced;
+        });
       }
-      showToast('success', 'Candidate Added', `${entry.candidateName} added to Candidate Tracker.`);
-    } catch {
-      showToast('info', 'Saved Locally', `${entry.candidateName} saved locally.`);
+      setDbConnected(true);
+      showToast('success', 'Candidate Saved', `${entry.candidateName} synced to MongoDB.`);
+    } catch (err: any) {
+      showToast('error', 'MongoDB Sync Failed', err?.message || `Could not save ${entry.candidateName} to MongoDB.`);
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
@@ -1333,28 +1435,42 @@ export const InterviewTracker: React.FC = () => {
     value: string
   ) => {
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const nextEntries = candidateEntries.map((c) => (c.id === id ? { ...c, [field]: value } : c));
     setCandidateEntries(nextEntries);
     saveLocalCache(config, dailyLogs, nextEntries);
 
     try {
       await interviewTrackerApi.updateCandidateEntry(id, { [field]: value });
-    } catch {
-      // local state already updated
+      setDbConnected(true);
+    } catch (err: any) {
+      showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not save candidate update.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
   const handleDeleteCandidateRow = async (id: string) => {
     lastLocalEditAtRef.current = Date.now();
+    inFlightSavesRef.current += 1;
+    setIsSavingDb(true);
     const nextEntries = candidateEntries.filter((c) => c.id !== id);
     setCandidateEntries(nextEntries);
     saveLocalCache(config, dailyLogs, nextEntries);
 
     try {
       await interviewTrackerApi.deleteCandidateEntry(id);
-      showToast('info', 'Candidate Removed', 'Row deleted from Candidate Tracker.');
-    } catch {
-      // local state already updated
+      setDbConnected(true);
+      showToast('info', 'Candidate Removed', 'Row deleted from MongoDB.');
+    } catch (err: any) {
+      showToast('error', 'Delete Sync Failed', err?.message || 'Could not delete candidate from MongoDB.');
+    } finally {
+      lastLocalEditAtRef.current = Date.now();
+      inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      if (inFlightSavesRef.current === 0) setIsSavingDb(false);
     }
   };
 
@@ -1601,10 +1717,22 @@ export const InterviewTracker: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/70">
-              <CheckCircle2 size={12} />
-              Auto-Synced
-            </span>
+            {isSavingDb ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-medium border border-blue-200/70">
+                <RefreshCw size={12} className="animate-spin" />
+                Syncing MongoDB...
+              </span>
+            ) : dbConnected ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/70">
+                <CheckCircle2 size={12} />
+                MongoDB Live Sync
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-medium border border-amber-200/70">
+                <Database size={12} />
+                Reconnecting DB...
+              </span>
+            )}
           </div>
         </div>
       </div>

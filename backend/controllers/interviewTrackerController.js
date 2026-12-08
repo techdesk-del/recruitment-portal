@@ -138,7 +138,8 @@ async function fetchTrackerState() {
   return {
     config: inMemoryConfig,
     dailyLogs: inMemoryDailyLogs,
-    candidateEntries: inMemoryCandidateEntries
+    candidateEntries: inMemoryCandidateEntries,
+    dbConnected: getMongoConnectionStatus()
   };
 }
 
@@ -379,7 +380,18 @@ export async function createCandidateTrackerEntry(req, res) {
       finalStatus: String(body.finalStatus || ''),
       offerJoiningDate: toIsoDateOnly(body.offerJoiningDate),
       recruiter: String(body.recruiter || '').trim(),
-      remarks: String(body.remarks || '')
+      remarks: String(body.remarks || ''),
+      resumeCvId: String(body.resumeCvId || '').trim(),
+      resumeUrl: String(body.resumeUrl || '').trim(),
+      resumeFileName: String(body.resumeFileName || '').trim(),
+      resumeFileData: body.resumeCvId ? '' : (typeof body.resumeFileData === 'string' ? body.resumeFileData : ''),
+      photoId: String(body.photoId || '').trim(),
+      photoUrl: String(body.photoUrl || '').trim(),
+      photoFileName: String(body.photoFileName || '').trim(),
+      photoData: body.photoId ? '' : (typeof body.photoData === 'string' ? body.photoData : ''),
+      ...(body.evaluationFormData && typeof body.evaluationFormData === 'object'
+        ? { evaluationFormData: body.evaluationFormData }
+        : {})
     };
 
     let savedEntry = entry;

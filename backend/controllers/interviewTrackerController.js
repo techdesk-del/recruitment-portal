@@ -262,6 +262,60 @@ export async function createDailyLog(req, res) {
   }
 }
 
+function applyRoundCascadeToLog(existingRow, updates) {
+  const merged = { ...updates };
+  const baseR1 = toSafeNumber(existingRow?.r1Done);
+  const baseC2 = toSafeNumber(existingRow?.clearedToR2);
+  const baseR2 = toSafeNumber(existingRow?.r2Done);
+  const baseC3 = toSafeNumber(existingRow?.clearedToR3);
+  const baseR3 = toSafeNumber(existingRow?.r3Done);
+  const baseSel = toSafeNumber(existingRow?.finallySelected);
+  const shortlistedCount = Array.isArray(existingRow?.shortlistedCandidates)
+    ? existingRow.shortlistedCandidates.length
+    : 0;
+
+  if (merged.clearedToR2 !== undefined) {
+    const val = merged.clearedToR2;
+    if (merged.r1Done === undefined && baseR1 < val) {
+      merged.r1Done = val;
+    }
+    if (merged.r2Done === undefined) {
+      merged.r2Done = val;
+    }
+    if (merged.clearedToR3 === undefined && baseC3 > val) {
+      merged.clearedToR3 = val;
+      if (merged.r3Done === undefined) merged.r3Done = val;
+      if (merged.finallySelected === undefined && baseSel > val && shortlistedCount <= val) {
+        merged.finallySelected = val;
+      }
+    }
+  }
+
+  if (merged.clearedToR3 !== undefined) {
+    const val = merged.clearedToR3;
+    const currentR2 = merged.r2Done !== undefined ? merged.r2Done : baseR2;
+    if (merged.r2Done === undefined && currentR2 < val) {
+      merged.r2Done = val;
+    }
+    if (merged.r3Done === undefined) {
+      merged.r3Done = val;
+    }
+    if (merged.finallySelected === undefined && baseSel > val && shortlistedCount <= val) {
+      merged.finallySelected = val;
+    }
+  }
+
+  if (merged.finallySelected !== undefined) {
+    const val = merged.finallySelected;
+    const currentR3 = merged.r3Done !== undefined ? merged.r3Done : baseR3;
+    if (merged.r3Done === undefined && currentR3 < val) {
+      merged.r3Done = val;
+    }
+  }
+
+  return merged;
+}
+
 // PATCH /api/interview-tracker/daily-logs/:id
 export async function updateDailyLog(req, res) {
   try {
@@ -274,7 +328,7 @@ export async function updateDailyLog(req, res) {
       'r1Done', 'clearedToR2', 'r2Done', 'clearedToR3', 'r3Done', 'finallySelected'
     ];
 
-    const updates = {};
+    let updates = {};
     if (body.date !== undefined) updates.date = toIsoDateOnly(body.date);
     if (body.submittedBy !== undefined) updates.submittedBy = String(body.submittedBy);
     if (body.remarks !== undefined) updates.remarks = String(body.remarks);
@@ -291,6 +345,10 @@ export async function updateDailyLog(req, res) {
     try {
       await ensureDBConnected();
       if (getMongoConnectionStatus()) {
+        const existingDoc = await DailyUpdateLog.findOne({ id }).lean();
+        const baseRow = existingDoc || inMemoryDailyLogs.find((l) => l.id === id) || {};
+        updates = applyRoundCascadeToLog(baseRow, updates);
+
         updatedEntry = await DailyUpdateLog.findOneAndUpdate(
           { id },
           { $set: updates },
@@ -306,6 +364,9 @@ export async function updateDailyLog(req, res) {
             ).lean();
           }
         }
+      } else {
+        const existingLocal = inMemoryDailyLogs.find((l) => l.id === id) || {};
+        updates = applyRoundCascadeToLog(existingLocal, updates);
       }
     } catch (dbErr) {
       console.warn('MongoDB daily log update warning:', dbErr.message);
@@ -456,7 +517,39 @@ export async function updateCandidateTrackerEntry(req, res) {
     }
     if (body.sNo !== undefined) updates.sNo = Number(body.sNo) || 0;
 
+    let previousEntry = null;
     let updatedEntry = null;
+    let syncedDailyLog = null;
+    try {
+      await ensureDBConnected();
+      if (getMongoConnectionStatus()) {
+        previousEntry = await CandidateTrackerEntry.findOne({ id }).lean();
+      }
+    } catch {
+      // fallback to memory
+    }
+    if (!previousEntry) {
+      previousEntry = inMemoryCandidateEntries.find((c) => c.id === id) || null;
+    }
+
+    // Auto-advance candidate pipeline status when clearing R1 or R2
+    if (previousEntry && body.finalStatus === undefined) {
+      const prevFinal = String(previousEntry.finalStatus || '').trim();
+      if (
+        updates.r1Status === 'Cleared' &&
+        previousEntry.r1Status !== 'Cleared' &&
+        (!prevFinal || prevFinal === 'In Pipeline (R1 Pending)')
+      ) {
+        updates.finalStatus = 'R1 Cleared / R2 Pending';
+      } else if (
+        updates.r2Status === 'Cleared' &&
+        previousEntry.r2Status !== 'Cleared' &&
+        (!prevFinal || prevFinal === 'In Pipeline (R1 Pending)' || prevFinal === 'R1 Cleared / R2 Pending')
+      ) {
+        updates.finalStatus = 'R2 Cleared / Offer Pending';
+      }
+    }
+
     try {
       await ensureDBConnected();
       if (getMongoConnectionStatus()) {
@@ -478,11 +571,101 @@ export async function updateCandidateTrackerEntry(req, res) {
     });
 
     if (!updatedEntry) {
-      updatedEntry = { id, ...updates };
+      updatedEntry = { ...(previousEntry || {}), id, ...updates };
+    }
+
+    // Real-time round count sync into matching DailyUpdateLog when R1/R2/Final transitions
+    if (previousEntry) {
+      const wasR1Cleared = String(previousEntry.r1Status || '').trim() === 'Cleared';
+      const isR1Cleared = String(updatedEntry.r1Status || '').trim() === 'Cleared';
+      const r1Delta = (isR1Cleared ? 1 : 0) - (wasR1Cleared ? 1 : 0);
+
+      const wasR2Cleared = String(previousEntry.r2Status || '').trim() === 'Cleared';
+      const isR2Cleared = String(updatedEntry.r2Status || '').trim() === 'Cleared';
+      const r2Delta = (isR2Cleared ? 1 : 0) - (wasR2Cleared ? 1 : 0);
+
+      const isSelectedLike = (s) => ['Selected', 'Joined'].includes(String(s || '').trim());
+      const selDelta = (isSelectedLike(updatedEntry.finalStatus) ? 1 : 0) - (isSelectedLike(previousEntry.finalStatus) ? 1 : 0);
+
+      if (r1Delta !== 0 || r2Delta !== 0 || selDelta !== 0) {
+        try {
+          const targetDate =
+            (r1Delta !== 0 && updatedEntry.r1InterviewDate) ||
+            (r2Delta !== 0 && (updatedEntry.r2InterviewDate || updatedEntry.r1InterviewDate)) ||
+            (selDelta !== 0 && (updatedEntry.offerJoiningDate || updatedEntry.r2InterviewDate || updatedEntry.r1InterviewDate)) ||
+            updatedEntry.cvReceivedDate ||
+            '';
+
+          let targetLog = null;
+          if (getMongoConnectionStatus()) {
+            if (targetDate) {
+              targetLog = await DailyUpdateLog.findOne({ date: targetDate }).lean();
+            }
+            if (!targetLog) {
+              targetLog = await DailyUpdateLog.findOne().sort({ date: -1, createdAt: -1 }).lean();
+            }
+          } else {
+            targetLog =
+              (targetDate && inMemoryDailyLogs.find((l) => l.date === targetDate)) ||
+              inMemoryDailyLogs[inMemoryDailyLogs.length - 1] ||
+              null;
+          }
+
+          if (targetLog) {
+            let nextR1Done = toSafeNumber(targetLog.r1Done);
+            let nextClearedToR2 = toSafeNumber(targetLog.clearedToR2);
+            let nextR2Done = toSafeNumber(targetLog.r2Done);
+            let nextClearedToR3 = toSafeNumber(targetLog.clearedToR3);
+            let nextR3Done = toSafeNumber(targetLog.r3Done);
+            let nextFinallySelected = toSafeNumber(targetLog.finallySelected);
+
+            if (r1Delta !== 0) {
+              nextClearedToR2 = Math.max(0, nextClearedToR2 + r1Delta);
+              nextR2Done = Math.max(0, nextR2Done + r1Delta);
+              if (nextR1Done < nextClearedToR2) nextR1Done = nextClearedToR2;
+            }
+            if (r2Delta !== 0) {
+              nextClearedToR3 = Math.max(0, nextClearedToR3 + r2Delta);
+              nextR3Done = Math.max(0, nextR3Done + r2Delta);
+              if (nextR2Done < nextClearedToR3) nextR2Done = nextClearedToR3;
+            }
+            if (selDelta !== 0) {
+              nextFinallySelected = Math.max(0, nextFinallySelected + selDelta);
+              if (nextR3Done < nextFinallySelected) nextR3Done = nextFinallySelected;
+            }
+
+            const logPatch = {
+              r1Done: nextR1Done,
+              clearedToR2: nextClearedToR2,
+              r2Done: nextR2Done,
+              clearedToR3: nextClearedToR3,
+              r3Done: nextR3Done,
+              finallySelected: nextFinallySelected
+            };
+
+            if (getMongoConnectionStatus()) {
+              syncedDailyLog = await DailyUpdateLog.findOneAndUpdate(
+                { id: targetLog.id },
+                { $set: logPatch },
+                { new: true }
+              ).lean();
+            }
+            if (!syncedDailyLog) {
+              syncedDailyLog = { ...targetLog, ...logPatch };
+            }
+            inMemoryDailyLogs = inMemoryDailyLogs.map((l) =>
+              l.id === targetLog.id ? syncedDailyLog : l
+            );
+            broadcastTrackerUpdated({ scope: 'dailyLogs', entry: syncedDailyLog });
+          }
+        } catch (syncErr) {
+          console.warn('Daily log round cascade sync warning:', syncErr.message);
+        }
+      }
     }
 
     broadcastTrackerUpdated({ scope: 'candidateEntries', entry: updatedEntry });
-    return res.json({ success: true, entry: updatedEntry });
+    return res.json({ success: true, entry: updatedEntry, syncedDailyLog });
   } catch (err) {
     console.error('Error updating candidate tracker entry:', err.message);
     return res.status(500).json({ error: 'Failed to update candidate tracker entry' });

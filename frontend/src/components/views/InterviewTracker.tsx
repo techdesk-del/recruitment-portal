@@ -174,10 +174,10 @@ const DiagonalRatioBox: React.FC<DiagonalRatioBoxProps> = ({
   return (
     <div
       className={`relative mx-auto w-[96px] h-[44px] rounded-lg border overflow-hidden select-none transition-colors ${exceedsTotal
-          ? 'border-amber-400 bg-amber-50/30'
-          : isTotalsRow
-            ? 'border-slate-300 bg-white shadow-2xs'
-            : 'border-slate-300/90 bg-white hover:border-blue-400'
+        ? 'border-amber-400 bg-amber-50/30'
+        : isTotalsRow
+          ? 'border-slate-300 bg-white shadow-2xs'
+          : 'border-slate-300/90 bg-white hover:border-blue-400'
         }`}
     >
       {/* Diagonal divider from bottom-left to top-right */}
@@ -723,12 +723,53 @@ export const InterviewTracker: React.FC = () => {
         ? String(value)
         : toSafeNum(value);
 
-    const nextLogs = dailyLogs.map((l) => (l.id === id ? { ...l, [field]: normalized } : l));
+    const existingRow = dailyLogs.find((l) => l.id === id);
+    const patch: Partial<DailyUpdateLogEntry> = { [field]: normalized };
+
+    if (existingRow && typeof normalized === 'number') {
+      const baseR1 = toSafeNum(existingRow.r1Done);
+      const baseR2 = toSafeNum(existingRow.r2Done);
+      const baseC3 = toSafeNum(existingRow.clearedToR3);
+      const baseR3 = toSafeNum(existingRow.r3Done);
+      const baseSel = toSafeNum(existingRow.finallySelected);
+      const shortlistedCount = Array.isArray(existingRow.shortlistedCandidates)
+        ? existingRow.shortlistedCandidates.length
+        : 0;
+
+      if (field === 'clearedToR2') {
+        if (baseR1 < normalized) patch.r1Done = normalized;
+        patch.r2Done = normalized;
+        if (baseC3 > normalized) {
+          patch.clearedToR3 = normalized;
+          patch.r3Done = normalized;
+          if (baseSel > normalized && shortlistedCount <= normalized) {
+            patch.finallySelected = normalized;
+          }
+        }
+      } else if (field === 'clearedToR3') {
+        if (baseR2 < normalized) patch.r2Done = normalized;
+        patch.r3Done = normalized;
+        if (baseSel > normalized && shortlistedCount <= normalized) {
+          patch.finallySelected = normalized;
+        }
+      } else if (field === 'finallySelected') {
+        if (baseR3 < normalized) patch.r3Done = normalized;
+      }
+    }
+
+    const nextLogs = dailyLogs.map((l) => (l.id === id ? { ...l, ...patch } : l));
     setDailyLogs(nextLogs);
     saveLocalCache(config, nextLogs, candidateEntries);
 
     try {
-      await interviewTrackerApi.updateDailyLog(id, { [field]: normalized });
+      const res = await interviewTrackerApi.updateDailyLog(id, patch);
+      if (res?.entry) {
+        setDailyLogs((prev) => {
+          const synced = prev.map((l) => (l.id === id ? res.entry : l));
+          saveLocalCache(config, synced, candidateEntries);
+          return synced;
+        });
+      }
       setDbConnected(true);
     } catch (err: any) {
       showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not save daily log edit.');
@@ -1527,7 +1568,22 @@ export const InterviewTracker: React.FC = () => {
     saveLocalCache(config, dailyLogs, nextEntries);
 
     try {
-      await interviewTrackerApi.updateCandidateEntry(id, { [field]: value });
+      const res = await interviewTrackerApi.updateCandidateEntry(id, { [field]: value });
+      if (res?.entry) {
+        setCandidateEntries((prev) => {
+          const synced = prev.map((c) => (c.id === id ? res.entry : c));
+          saveLocalCache(config, dailyLogs, synced);
+          return synced;
+        });
+      }
+      if (res?.syncedDailyLog) {
+        const updatedLog = res.syncedDailyLog;
+        setDailyLogs((prev) => {
+          const syncedLogs = prev.map((l) => (l.id === updatedLog.id ? updatedLog : l));
+          saveLocalCache(config, syncedLogs, candidateEntries);
+          return syncedLogs;
+        });
+      }
       setDbConnected(true);
     } catch (err: any) {
       showToast('error', 'MongoDB Sync Failed', err?.message || 'Could not save candidate update.');
@@ -3271,10 +3327,10 @@ export const InterviewTracker: React.FC = () => {
                             {/* Passport Size Photo Upload Button */}
                             <label
                               className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 transition ${isUploadingThisPhoto
-                                  ? 'border-amber-300 bg-amber-100 text-amber-800 cursor-wait'
-                                  : hasPhoto
-                                    ? 'border-amber-200 bg-amber-50/80 text-amber-800 hover:bg-amber-100 cursor-pointer'
-                                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 cursor-pointer'
+                                ? 'border-amber-300 bg-amber-100 text-amber-800 cursor-wait'
+                                : hasPhoto
+                                  ? 'border-amber-200 bg-amber-50/80 text-amber-800 hover:bg-amber-100 cursor-pointer'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 cursor-pointer'
                                 }`}
                               title={hasPhoto ? 'Change Passport Size Photo' : 'Upload Passport Size Photo'}
                             >
@@ -3308,8 +3364,8 @@ export const InterviewTracker: React.FC = () => {
                                 type="button"
                                 onClick={() => handleOpenCandidateCv(item)}
                                 className={`px-2.5 py-1.5 flex items-center gap-1.5 font-semibold transition cursor-pointer ${hasAnyCv
-                                    ? 'text-blue-700 hover:bg-blue-100'
-                                    : 'text-slate-400 hover:bg-slate-100'
+                                  ? 'text-blue-700 hover:bg-blue-100'
+                                  : 'text-slate-400 hover:bg-slate-100'
                                   }`}
                                 title={hasAnyCv ? 'View uploaded CV' : 'Upload a CV first to view'}
                               >
@@ -3318,8 +3374,8 @@ export const InterviewTracker: React.FC = () => {
                               </button>
                               <label
                                 className={`px-2.5 py-1.5 border-l border-blue-200 font-semibold flex items-center gap-1 transition ${isUploadingThisCv
-                                    ? 'bg-blue-100 text-blue-700 cursor-wait'
-                                    : 'text-blue-700 hover:bg-blue-100 cursor-pointer'
+                                  ? 'bg-blue-100 text-blue-700 cursor-wait'
+                                  : 'text-blue-700 hover:bg-blue-100 cursor-pointer'
                                   }`}
                                 title="Upload CV manually (HR Team)"
                               >
@@ -3363,13 +3419,12 @@ export const InterviewTracker: React.FC = () => {
                                 handleDecisionChange(item, e.target.value as '' | 'Selected' | 'Rejected')
                               }
                               title="Final decision for this candidate"
-                              className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer focus:outline-none focus:ring-1 transition ${
-                                item.decisionStatus === 'Selected'
+                              className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer focus:outline-none focus:ring-1 transition ${item.decisionStatus === 'Selected'
                                   ? 'border-emerald-300 bg-emerald-50 text-emerald-700 focus:ring-emerald-400'
                                   : item.decisionStatus === 'Rejected'
                                     ? 'border-rose-300 bg-rose-50 text-rose-700 focus:ring-rose-400'
                                     : 'border-slate-200 bg-white text-slate-600 focus:ring-blue-400'
-                              }`}
+                                }`}
                             >
                               <option value="">Decision...</option>
                               <option value="Selected">Selected</option>
@@ -3379,19 +3434,19 @@ export const InterviewTracker: React.FC = () => {
                             {/* Remove from Shortlisted (daily log items deleted; tracker items hidden, record kept) */}
                             {((item.sourceType === 'dailyLog' && item.logId) ||
                               (item.sourceType === 'candidateTracker' && item.trackerId)) && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  item.sourceType === 'dailyLog'
-                                    ? handleRemoveShortlistedCandidate(item.logId!, item.id)
-                                    : handleHideTrackerFromShortlist(item.trackerId!, item.name)
-                                }
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                title="Remove from Shortlisted"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    item.sourceType === 'dailyLog'
+                                      ? handleRemoveShortlistedCandidate(item.logId!, item.id)
+                                      : handleHideTrackerFromShortlist(item.trackerId!, item.name)
+                                  }
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                  title="Remove from Shortlisted"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
                           </div>
                         </div>
                       </div>

@@ -420,7 +420,11 @@ export const interviewTrackerApi = {
     }),
 
   updateCandidateEntry: (id: string, updates: Partial<CandidateTrackerEntry>) =>
-    request<{ success: boolean; entry: CandidateTrackerEntry }>(`/api/interview-tracker/candidates/${id}`, {
+    request<{
+      success: boolean;
+      entry: CandidateTrackerEntry;
+      syncedDailyLog?: DailyUpdateLogEntry | null;
+    }>(`/api/interview-tracker/candidates/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(updates)
     }),

@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'recruiter' | 'hiring_manager';
+export type UserRole = 'admin' | 'recruiter' | 'hiring_manager' | 'ceo';
 
 export interface AuthUser {
   id: string;
@@ -74,6 +74,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, AuthPermission[]> = {
     'schedule_interview',
     'export_data',
   ],
+  ceo: [
+    'submit_evaluation',
+  ],
 };
 
 export const ROLE_LABELS: Record<UserRole, { label: string; badge: string; color: string; description: string }> = {
@@ -94,5 +97,11 @@ export const ROLE_LABELS: Record<UserRole, { label: string; badge: string; color
     badge: 'Manager',
     color: 'bg-purple-50 text-purple-700 border-purple-200',
     description: 'Evaluator: view candidate profiles, scorecards, feedback & interview schedules.'
+  },
+  ceo: {
+    label: 'Chief Executive Officer',
+    badge: 'CEO',
+    color: 'bg-amber-50 text-amber-800 border-amber-200',
+    description: 'Executive view: Shortlisted Candidates review, CVs, passport photos, evaluation forms & final decisions.'
   }
 };

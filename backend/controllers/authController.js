@@ -141,15 +141,10 @@ export async function login(req, res) {
       if (isConnected) {
         let user = await User.findOne({ email: cleanEmail });
         if (!user) {
-          if (cleanEmail === 'jobs@urbangaon.com') {
+          const defaultSeedUser = DEFAULT_USERS.find((u) => u.email.toLowerCase() === cleanEmail);
+          if (defaultSeedUser) {
             user = new User({
-              id: 'user-jobs-01',
-              name: 'Urban Gaon Careers',
-              email: 'jobs@urbangaon.com',
-              password: 'jobs123',
-              role: 'admin',
-              department: 'Talent Acquisition & Management',
-              avatar: 'UG',
+              ...defaultSeedUser,
               status: 'active'
             });
             await user.save();

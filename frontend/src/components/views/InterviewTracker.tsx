@@ -246,7 +246,7 @@ const DiagonalRatioBox: React.FC<DiagonalRatioBoxProps> = ({
   );
 };
 
-export const InterviewTracker: React.FC = () => {
+export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = false }) => {
   const { showToast, jobs, candidates: atsCandidates, setPreviewResumeCandidate } = useRecruitment();
 
   const [activeTab, setActiveTab] = useState<TrackerTab>('dashboard');
@@ -286,8 +286,10 @@ export const InterviewTracker: React.FC = () => {
   const [candPage, setCandPage] = useState<number>(1);
   const [candPageSize, setCandPageSize] = useState<number>(10);
 
-  // Shortlisted Candidates Popup State
-  const [shortlistModalTarget, setShortlistModalTarget] = useState<{ mode: 'row'; logId: string } | { mode: 'all' } | null>(null);
+  // Shortlisted Candidates Popup State (always open inline for CEO-only view)
+  const [shortlistModalTarget, setShortlistModalTarget] = useState<{ mode: 'row'; logId: string } | { mode: 'all' } | null>(
+    ceoOnly ? { mode: 'all' } : null
+  );
   const [uploadingCvId, setUploadingCvId] = useState<string | null>(null);
   const [uploadingPhotoId, setUploadingPhotoId] = useState<string | null>(null);
   const [cvPreviewTarget, setCvPreviewTarget] = useState<{
@@ -1773,6 +1775,15 @@ export const InterviewTracker: React.FC = () => {
 
   return (
     <div className="space-y-4 font-sans pb-8">
+      {ceoOnly && isLoading && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-12 max-w-6xl mx-auto flex flex-col items-center justify-center gap-3 text-slate-500">
+          <RefreshCw size={22} className="animate-spin text-blue-600" />
+          <span className="text-xs font-medium">Loading Shortlisted Candidates...</span>
+        </div>
+      )}
+
+      {!ceoOnly && (
+        <>
       {/* Top Banner Header matching the Tracker Sheet identity */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="bg-[#1e3a6d] text-white px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -1861,17 +1872,17 @@ export const InterviewTracker: React.FC = () => {
             {isSavingDb ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-medium border border-blue-200/70">
                 <RefreshCw size={12} className="animate-spin" />
-                Syncing MongoDB...
+                Syncing...
               </span>
             ) : dbConnected ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/70">
                 <CheckCircle2 size={12} />
-                MongoDB Live Sync
+                Auto-Synced
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-medium border border-amber-200/70">
                 <Database size={12} />
-                Reconnecting DB...
+                Reconnecting...
               </span>
             )}
           </div>
@@ -3053,13 +3064,27 @@ export const InterviewTracker: React.FC = () => {
           )}
         </>
       )}
+        </>
+      )}
 
       {/* ================================================================= */}
       {/* SHORTLISTED CANDIDATES POPUP MODAL (Eval Form + CV + Phone)       */}
       {/* ================================================================= */}
-      {shortlistModalTarget && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-900">
+      {shortlistModalTarget && (!ceoOnly || !isLoading) && (
+        <div
+          className={
+            ceoOnly
+              ? 'w-full max-w-6xl mx-auto'
+              : 'fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs'
+          }
+        >
+          <div
+            className={
+              ceoOnly
+                ? 'bg-white border border-slate-200 rounded-2xl w-full flex flex-col shadow-sm overflow-hidden text-slate-900'
+                : 'bg-white border border-slate-200 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-slate-900'
+            }
+          >
             {/* Modal Header */}
             <div className="bg-[#1e3a6d] text-white px-5 py-3.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -3081,14 +3106,16 @@ export const InterviewTracker: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShortlistModalTarget(null)}
-                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
-                title="Close popup"
-              >
-                <X size={16} />
-              </button>
+              {!ceoOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShortlistModalTarget(null)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                  title="Close popup"
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
 
             {/* Manual Add Shortlisted Candidate Form (Manual CV Upload Only) */}

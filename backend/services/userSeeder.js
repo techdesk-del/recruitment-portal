@@ -10,6 +10,15 @@ export const DEFAULT_USERS = [
     role: 'admin',
     department: 'Talent Acquisition & Management',
     avatar: 'UG'
+  },
+  {
+    id: 'user-ceo-01',
+    name: 'CEO — Urban Gaon',
+    email: 'ceo@urbangaon.com',
+    password: 'ceo@2026',
+    role: 'ceo',
+    department: 'Executive Leadership',
+    avatar: 'CE'
   }
 ];
 
@@ -33,7 +42,8 @@ export async function autoSeedUsers() {
         user.name = u.name;
         user.avatar = u.avatar;
         user.password = u.password;
-        user.role = 'admin';
+        user.role = u.role;
+        user.department = u.department;
         user.status = 'active';
         await user.save();
         console.log(`🔐 [Auth Seeder] Synchronized credentials for: ${u.email}`);

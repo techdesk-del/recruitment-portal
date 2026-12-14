@@ -12,14 +12,19 @@ import {
   Building,
   LogOut,
   Sparkles,
-  Menu
+  Menu,
+  Users
 } from 'lucide-react';
 import { useRecruitment } from '../../context/RecruitmentContext';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_LABELS, UserRole } from '../../types';
 import { recruitmentApi } from '../../services/api';
 
-export const TopHeader: React.FC = () => {
+interface TopHeaderProps {
+  onSwitchToCeoPanel?: () => void;
+}
+
+export const TopHeader: React.FC<TopHeaderProps> = ({ onSwitchToCeoPanel }) => {
   const { user, can, switchRole, logout } = useAuth();
   const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
   const { 
@@ -93,6 +98,19 @@ export const TopHeader: React.FC = () => {
 
       {/* Right Action Controls */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+
+        {/* CEO-only quick return to CEO Panel */}
+        {user?.role === 'ceo' && onSwitchToCeoPanel && (
+          <button
+            type="button"
+            onClick={onSwitchToCeoPanel}
+            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#1e3a6d] hover:bg-[#172e57] text-white font-semibold text-xs shadow-xs transition active:scale-95 cursor-pointer"
+            title="Return to CEO Shortlisted Candidates Panel"
+          >
+            <Users size={14} />
+            <span>Switch to CEO Panel</span>
+          </button>
+        )}
         
         {/* + Add Candidate Button (Admin & Recruiter only) */}
         {can('create_candidate') ? (
@@ -105,14 +123,14 @@ export const TopHeader: React.FC = () => {
             <span className="hidden xs:inline sm:inline">Add</span>
             <span className="hidden sm:inline">Candidate</span>
           </button>
-        ) : (
+        ) : user?.role !== 'ceo' ? (
           <div 
             title="Read-only mode: Candidate intake requires Recruiter or Admin role"
             className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-normal text-slate-400 cursor-not-allowed"
           >
             <span>Intake Restricted</span>
           </div>
-        )}
+        ) : null}
 
         {/* Dynamic Role Pill with Dropdown Switcher */}
         <div className="relative">

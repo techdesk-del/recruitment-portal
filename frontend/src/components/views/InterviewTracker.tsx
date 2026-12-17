@@ -1784,1286 +1784,1280 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
 
       {!ceoOnly && (
         <>
-      {/* Top Banner Header matching the Tracker Sheet identity */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="bg-[#1e3a6d] text-white px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div>
-            <h1 className="text-base sm:text-lg font-bold tracking-wide uppercase">
-              TALENT ACQUISITION — INTERVIEW TRACKER &amp; HIRING STATUS
-            </h1>
-            <p className="text-[11px] sm:text-xs text-blue-100/90 italic mt-0.5">
-              Auto-updates from &apos;Daily Update Log&apos; and &apos;Candidate Tracker&apos; — edits sync live across all tabs
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Month Scope Toggle */}
-            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs cursor-pointer select-none transition">
-              <input
-                type="checkbox"
-                checked={filterByReportingMonth}
-                onChange={(e) => setFilterByReportingMonth(e.target.checked)}
-                className="rounded border-white/40 accent-blue-400"
-              />
-              <span>Filter by {config.reportingMonth} {config.reportingYear}</span>
-            </label>
-
-            <button
-              onClick={handleExportExcel}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-[#1e3a6d] hover:bg-blue-50 font-semibold text-xs transition shadow-xs cursor-pointer"
-              title="Download 3-sheet Excel workbook"
-            >
-              <Download size={14} />
-              <span>Export Excel</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 3-Tab Navigation Bar */}
-        <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
-            <button
-              onClick={() => setActiveTab('dashboard')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'dashboard'
-                ? 'bg-[#2563eb] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-            >
-              <BarChart3 size={14} />
-              <span>Dashboard</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('update-log')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'update-log'
-                ? 'bg-[#2563eb] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-            >
-              <ClipboardList size={14} />
-              <span>Daily Update Log</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'update-log' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
-              >
-                {dailyLogs.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('candidate-tracker')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'candidate-tracker'
-                ? 'bg-[#2563eb] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-            >
-              <Users size={14} />
-              <span>Candidate Tracker</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'candidate-tracker' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
-              >
-                {candidateEntries.length}
-              </span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 text-[11px] text-slate-500">
-            {isSavingDb ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-medium border border-blue-200/70">
-                <RefreshCw size={12} className="animate-spin" />
-                Syncing...
-              </span>
-            ) : dbConnected ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/70">
-                <CheckCircle2 size={12} />
-                Auto-Synced
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-medium border border-amber-200/70">
-                <Database size={12} />
-                Reconnecting...
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-12 flex flex-col items-center justify-center gap-3 text-slate-500">
-          <RefreshCw size={22} className="animate-spin text-blue-600" />
-          <span className="text-xs font-medium">Loading Interview Tracker workspace...</span>
-        </div>
-      ) : (
-        <>
-          {/* ================================================================= */}
-          {/* TAB 1: DASHBOARD                                                  */}
-          {/* ================================================================= */}
-          {activeTab === 'dashboard' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Left Column (7 cols): Hiring Status + Interview Funnel + Candidate Pipeline */}
-              <div className="lg:col-span-7 space-y-5">
-                {/* 1. MONTH-TO-DATE HIRING STATUS */}
-                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-                  <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Calendar size={15} />
-                      <h2 className="text-xs font-bold tracking-wider uppercase">
-                        MONTH-TO-DATE HIRING STATUS
-                      </h2>
-                    </div>
-                    <span className="text-[11px] text-blue-100 font-medium">
-                      {dashboardMetrics.pctAchieved.toFixed(1)}% Achieved
-                    </span>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 text-xs">
-                    {/* Reporting Month */}
-                    <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
-                      <div className="col-span-7 font-medium text-slate-700">Reporting Month</div>
-                      <div className="col-span-5 flex items-center justify-end gap-1.5">
-                        <select
-                          value={config.reportingMonth}
-                          onChange={(e) => handleConfigChange({ reportingMonth: e.target.value })}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-500"
-                        >
-                          {MONTHS.map((m) => (
-                            <option key={m} value={m}>{m}</option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          min={2020}
-                          max={2035}
-                          value={config.reportingYear}
-                          onChange={(e) => handleConfigChange({ reportingYear: Number(e.target.value) || 2026 })}
-                          className="w-16 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 text-center focus:outline-none focus:border-blue-500"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Monthly Hiring Target (positions) */}
-                    <div className="grid grid-cols-12 items-center px-4 py-2.5 bg-amber-50/40">
-                      <div className="col-span-7 font-medium text-slate-800">
-                        Monthly Hiring Target (positions)
-                      </div>
-                      <div className="col-span-5 flex justify-end">
-                        <input
-                          type="number"
-                          min={0}
-                          value={config.monthlyHiringTarget}
-                          onChange={(e) =>
-                            handleConfigChange({ monthlyHiringTarget: toSafeNum(e.target.value) })
-                          }
-                          className="w-24 px-3 py-1 rounded-lg border border-amber-300 bg-amber-100/70 text-blue-700 font-bold text-xs text-center focus:outline-none focus:ring-2 focus:ring-amber-400/50"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Closed So Far (Selected/Joined) */}
-                    <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
-                      <div className="col-span-7 font-medium text-slate-700">
-                        Closed So Far (Selected/Joined)
-                      </div>
-                      <div className="col-span-5 text-right font-bold text-emerald-700 text-sm pr-2">
-                        {dashboardMetrics.closedSoFar}
-                      </div>
-                    </div>
-
-                    {/* Still Open */}
-                    <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
-                      <div className="col-span-7 font-medium text-slate-700">Still Open</div>
-                      <div className="col-span-5 text-right font-bold text-slate-800 text-sm pr-2">
-                        {dashboardMetrics.stillOpen}
-                      </div>
-                    </div>
-
-                    {/* Days Left in Month */}
-                    <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
-                      <div className="col-span-7 font-medium text-slate-700">Days Left in Month</div>
-                      <div className="col-span-5 text-right font-bold text-slate-800 text-sm pr-2">
-                        {dashboardMetrics.daysLeftInMonth}
-                      </div>
-                    </div>
-
-                    {/* % of Target Achieved */}
-                    <div className="px-4 py-3 bg-slate-50/60 space-y-2">
-                      <div className="grid grid-cols-12 items-center">
-                        <div className="col-span-7 font-bold text-slate-800">% of Target Achieved</div>
-                        <div className="col-span-5 text-right font-bold text-blue-700 text-sm pr-2">
-                          {dashboardMetrics.pctAchieved.toFixed(1)}%
-                        </div>
-                      </div>
-                      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-blue-600 to-emerald-500 rounded-full transition-all duration-500"
-                          style={{ width: `${Math.min(100, dashboardMetrics.pctAchieved)}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. INTERVIEW FUNNEL — MONTH TO DATE */}
-                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-                  <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <TrendingUp size={15} />
-                      <h2 className="text-xs font-bold tracking-wider uppercase">
-                        INTERVIEW FUNNEL — MONTH TO DATE
-                      </h2>
-                    </div>
-                    <span className="text-[11px] text-blue-100">From Daily Update Log</span>
-                  </div>
-
-                  {/* Visual Round Funnel Boxes (Selected / Total) synced live from Daily Update Log */}
-                  <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="flex flex-col items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-700">R1 Done</span>
-                      <DiagonalRatioBox
-                        selectedValue={dashboardMetrics.funnel.clearedToR2}
-                        totalValue={dashboardMetrics.funnel.r1Done}
-                        selectedTitle="Cleared to R2"
-                        totalTitle="Total R1 Done"
-                        isTotalsRow
-                      />
-                      <span className="text-[10px] text-slate-500">Cleared / Total</span>
-                    </div>
-
-                    <div className="flex flex-col items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-700">R2 Done</span>
-                      <DiagonalRatioBox
-                        selectedValue={dashboardMetrics.funnel.clearedToR3}
-                        totalValue={dashboardMetrics.funnel.r2Done}
-                        selectedTitle="Cleared to R3"
-                        totalTitle="Total R2 Done"
-                        isTotalsRow
-                      />
-                      <span className="text-[10px] text-slate-500">Cleared / Total</span>
-                    </div>
-
-                    <div className="flex flex-col items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-700">R3 Done</span>
-                      <DiagonalRatioBox
-                        selectedValue={dashboardMetrics.funnel.finallySelected}
-                        totalValue={dashboardMetrics.funnel.r3Done}
-                        selectedTitle="Finally Selected"
-                        totalTitle="Total R3 Done"
-                        isTotalsRow
-                      />
-                      <span className="text-[10px] text-slate-500">Selected / Total</span>
-                    </div>
-
-                    <div className="flex flex-col items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-emerald-700">Shortlisted</span>
-                      <button
-                        type="button"
-                        onClick={() => setShortlistModalTarget({ mode: 'all' })}
-                        className="w-[96px] h-[44px] rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center gap-1.5 font-bold text-sm text-emerald-700 shadow-2xs transition cursor-pointer"
-                        title="Click to view all Shortlisted Candidates, CVs & Evaluation Forms"
-                      >
-                        <span>{dashboardMetrics.funnel.finallySelected}</span>
-                        <ExternalLink size={12} className="text-emerald-600" />
-                      </button>
-                      <span className="text-[10px] text-emerald-600 font-medium">Finalized • View List</span>
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 text-xs">
-                    {[
-                      { label: 'Total Calls Made', value: dashboardMetrics.funnel.totalCallsMade },
-                      { label: 'New CVs Received', value: dashboardMetrics.funnel.newCvsReceived },
-                      { label: 'New CVs Screened/Called', value: dashboardMetrics.funnel.newCvsScreened },
-                      { label: 'R1 Interviews Done', value: dashboardMetrics.funnel.r1Done },
-                      { label: 'Cleared to R2', value: dashboardMetrics.funnel.clearedToR2 },
-                      { label: 'R2 Interviews Done', value: dashboardMetrics.funnel.r2Done },
-                      { label: 'Cleared to R3', value: dashboardMetrics.funnel.clearedToR3 },
-                      { label: 'R3 Interviews Done', value: dashboardMetrics.funnel.r3Done },
-                      { label: 'Finally Selected', value: dashboardMetrics.funnel.finallySelected, highlight: true },
-                      { label: 'R1 → R2 Conversion', value: `${dashboardMetrics.r1ToR2Conversion}%`, isPct: true },
-                      { label: 'R2 → R3 Conversion', value: `${dashboardMetrics.r2ToR3Conversion}%`, isPct: true },
-                      { label: 'R3 → Selection Conversion', value: `${dashboardMetrics.r3ToSelectionConversion}%`, isPct: true }
-                    ].map((row) => (
-                      <div
-                        key={row.label}
-                        className={`grid grid-cols-12 items-center px-4 py-2.5 ${row.isPct ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'
-                          }`}
-                      >
-                        <div className={`col-span-8 ${row.isPct || row.highlight ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
-                          {row.label}
-                        </div>
-                        <div
-                          className={`col-span-4 text-right pr-2 font-bold text-sm ${row.highlight
-                            ? 'text-emerald-700'
-                            : row.isPct
-                              ? 'text-blue-700'
-                              : 'text-slate-800'
-                            }`}
-                        >
-                          {row.value}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+          {/* Top Banner Header matching the Tracker Sheet identity */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="bg-[#1e3a6d] text-white px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <h1 className="text-base sm:text-lg font-bold tracking-wide uppercase">
+                  TALENT ACQUISITION — INTERVIEW TRACKER &amp; HIRING STATUS
+                </h1>
+                <p className="text-[11px] sm:text-xs text-blue-100/90 italic mt-0.5">
+                  Auto-updates from &apos;Daily Update Log&apos; and &apos;Candidate Tracker&apos; — edits sync live across all tabs
+                </p>
               </div>
 
-              {/* Right Column (5 cols): Source Split + Candidate Pipeline */}
-              <div className="lg:col-span-5 space-y-5">
-                {/* 3. NEW CVs — SOURCE SPLIT (MTD) */}
-                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-                  <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Layers size={15} />
-                      <h2 className="text-xs font-bold tracking-wider uppercase">
-                        NEW CVs — SOURCE SPLIT (MTD)
-                      </h2>
-                    </div>
-                    <span className="text-[11px] text-blue-100">From Daily Update Log</span>
-                  </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Month Scope Toggle */}
+                <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs cursor-pointer select-none transition">
+                  <input
+                    type="checkbox"
+                    checked={filterByReportingMonth}
+                    onChange={(e) => setFilterByReportingMonth(e.target.checked)}
+                    className="rounded border-white/40 accent-blue-400"
+                  />
+                  <span>Filter by {config.reportingMonth} {config.reportingYear}</span>
+                </label>
 
-                  <div className="divide-y divide-slate-100 text-xs">
-                    {sourceSplitRows.map((src) => {
-                      const share =
-                        dashboardMetrics.totalSourceCvs > 0
-                          ? Math.round((src.count / dashboardMetrics.totalSourceCvs) * 100)
-                          : 0;
-                      return (
-                        <div key={src.label} className="px-4 py-2.5 hover:bg-slate-50/70 space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-slate-700">{src.label}</span>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] text-slate-400">{share}%</span>
-                              <span className="font-bold text-slate-800 text-sm w-10 text-right">
-                                {src.count}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${src.color} rounded-full transition-all duration-300`}
-                              style={{ width: `${share}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    <div className="flex items-center justify-between px-4 py-3 bg-slate-50 font-bold text-slate-900">
-                      <span>Total New CVs</span>
-                      <span className="text-sm text-blue-700">{dashboardMetrics.totalSourceCvs}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 4. CANDIDATE PIPELINE — CURRENT STATUS */}
-                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-                  <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Users size={15} />
-                      <h2 className="text-xs font-bold tracking-wider uppercase">
-                        CANDIDATE PIPELINE — CURRENT STATUS
-                      </h2>
-                    </div>
-                    <span className="text-[11px] text-blue-100">From Candidate Tracker</span>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 text-xs">
-                    {[
-                      { label: 'In Pipeline (R1 Pending)', count: dashboardMetrics.pipeline.inPipelineR1Pending, tone: 'text-sky-700' },
-                      { label: 'R1 Cleared / R2 Pending', count: dashboardMetrics.pipeline.r1ClearedR2Pending, tone: 'text-blue-700' },
-                      { label: 'R2 Cleared / Offer Pending', count: dashboardMetrics.pipeline.r2ClearedOfferPending, tone: 'text-indigo-700' },
-                      { label: 'Selected', count: dashboardMetrics.pipeline.selected, tone: 'text-emerald-700' },
-                      { label: 'Joined', count: dashboardMetrics.pipeline.joined, tone: 'text-teal-700' },
-                      { label: 'Rejected', count: dashboardMetrics.pipeline.rejected, tone: 'text-rose-700' },
-                      { label: 'Not Interested', count: dashboardMetrics.pipeline.dropped, tone: 'text-slate-600' }
-                    ].map((row) => (
-                      <div key={row.label} className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
-                        <div className="col-span-9 font-medium text-slate-700">{row.label}</div>
-                        <div className={`col-span-3 text-right pr-2 font-bold text-sm ${row.tone}`}>
-                          {row.count}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Secondary status summary if Hold / Pending / Offered Not accepted exist */}
-                  {(dashboardMetrics.pipeline.hold > 0 ||
-                    dashboardMetrics.pipeline.pending > 0 ||
-                    dashboardMetrics.pipeline.offeredNotAccepted > 0) && (
-                      <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap gap-2 text-[11px]">
-                        {dashboardMetrics.pipeline.hold > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
-                            Hold: {dashboardMetrics.pipeline.hold}
-                          </span>
-                        )}
-                        {dashboardMetrics.pipeline.pending > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
-                            Pending: {dashboardMetrics.pipeline.pending}
-                          </span>
-                        )}
-                        {dashboardMetrics.pipeline.offeredNotAccepted > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 font-medium">
-                            Offered Not Accepted: {dashboardMetrics.pipeline.offeredNotAccepted}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                </div>
+                <button
+                  onClick={handleExportExcel}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-[#1e3a6d] hover:bg-blue-50 font-semibold text-xs transition shadow-xs cursor-pointer"
+                  title="Download 3-sheet Excel workbook"
+                >
+                  <Download size={14} />
+                  <span>Export Excel</span>
+                </button>
               </div>
             </div>
-          )}
 
-          {/* ================================================================= */}
-          {/* TAB 2: DAILY TALENT UPDATE LOG                                    */}
-          {/* ================================================================= */}
-          {activeTab === 'update-log' && (
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-              {/* Sub-header & Toolbar */}
-              <div className="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-                <div>
-                  <h2 className="text-sm font-bold text-[#1e3a6d] tracking-wide uppercase">
-                    DAILY TALENT UPDATE LOG
-                  </h2>
-                  <p className="text-[11px] text-slate-500 italic">
-                    Fill in ONE row per working day. Numeric cells feed the Dashboard automatically.
-                  </p>
-                </div>
+            {/* 3-Tab Navigation Bar */}
+            <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
+                <button
+                  onClick={() => setActiveTab('dashboard')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'dashboard'
+                    ? 'bg-[#2563eb] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    }`}
+                >
+                  <BarChart3 size={14} />
+                  <span>Dashboard</span>
+                </button>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative">
-                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={logSearch}
-                      onChange={(e) => setLogSearch(e.target.value)}
-                      placeholder="Search date, recruiter, remarks..."
-                      className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500 w-48"
-                    />
-                  </div>
-
-                  <select
-                    value={logRecruiterFilter}
-                    onChange={(e) => setLogRecruiterFilter(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+                <button
+                  onClick={() => setActiveTab('update-log')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'update-log'
+                    ? 'bg-[#2563eb] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    }`}
+                >
+                  <ClipboardList size={14} />
+                  <span>Daily Update Log</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'update-log' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
                   >
-                    <option value="all">All Recruiters</option>
-                    {recruiterOptions.map((r) => (
-                      <option key={r} value={r}>{r}</option>
-                    ))}
-                  </select>
+                    {dailyLogs.length}
+                  </span>
+                </button>
 
-                  {/* Date Range Filter */}
-                  <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2 py-1">
-                    <Calendar size={12} className="text-slate-400 shrink-0" />
-                    <input
-                      type="date"
-                      value={logDateFrom}
-                      onChange={(e) => setLogDateFrom(e.target.value)}
-                      title="From Date"
-                      aria-label="Log From Date"
-                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
-                    />
-                    <span className="text-slate-400 text-[11px]">to</span>
-                    <input
-                      type="date"
-                      value={logDateTo}
-                      onChange={(e) => setLogDateTo(e.target.value)}
-                      title="To Date"
-                      aria-label="Log To Date"
-                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
-                    />
-                    {(logDateFrom || logDateTo) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLogDateFrom('');
-                          setLogDateTo('');
-                        }}
-                        title="Clear date filter"
-                        className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
-
-                  <button
-                    onClick={handleAddDailyLog}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+                <button
+                  onClick={() => setActiveTab('candidate-tracker')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${activeTab === 'candidate-tracker'
+                    ? 'bg-[#2563eb] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    }`}
+                >
+                  <Users size={14} />
+                  <span>Candidate Tracker</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'candidate-tracker' ? 'bg-blue-800/80 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
                   >
-                    <Plus size={14} />
-                    <span>Add Daily Row</span>
-                  </button>
-                </div>
+                    {candidateEntries.length}
+                  </span>
+                </button>
               </div>
 
-              {/* 16-Column Spreadsheet Table with Diagonal-Split Round Funnel Boxes */}
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-xs min-w-[1440px]">
-                  <thead>
-                    {/* Group Header Row */}
-                    <tr className="bg-[#2b4c8c] text-white">
-                      <th colSpan={5} className="py-1.5 px-2 border-r border-blue-800/60" />
-                      <th
-                        colSpan={5}
-                        className="py-1.5 px-2 text-center font-bold tracking-wide text-[11px] uppercase border-r border-blue-800/60 bg-[#1e3a6d]"
-                      >
-                        Source Split — New CVs
-                      </th>
-                      <th
-                        colSpan={4}
-                        className="py-1.5 px-2 text-center font-bold tracking-wide text-[10px] uppercase border-r border-blue-800/60 bg-[#1e3a6d]"
-                      >
-                        Interview Rounds (Selected / Total)
-                      </th>
-                      <th colSpan={2} className="py-1.5 px-2" />
-                    </tr>
-                    {/* Column Header Row */}
-                    <tr className="bg-[#1e3a6d] text-white text-[11px] font-semibold">
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">Date</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-left w-40">Submitted By</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20">Calls Made</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-24">New CVs Received</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-24">New CVs Screened/Call</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Naukri</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: LinkedIn</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Apna</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-24 bg-[#24437a]">Src: Referrals</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Other</th>
-                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
-                        <div>R1 Done</div>
-                        <div className="text-[9px] font-normal text-blue-200/90">Cleared / Total</div>
-                      </th>
-                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
-                        <div>R2 Done</div>
-                        <div className="text-[9px] font-normal text-blue-200/90">Cleared / Total</div>
-                      </th>
-                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
-                        <div>R3 Done</div>
-                        <div className="text-[9px] font-normal text-blue-200/90">Selected / Total</div>
-                      </th>
-                      <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
-                        <div>Shortlisted</div>
-                        <div className="text-[9px] font-normal text-emerald-200/90">Finalized • View List</div>
-                      </th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-left min-w-[200px]">Remarks</th>
-                      <th className="py-2.5 px-2 text-center w-12">Del</th>
-                    </tr>
-                  </thead>
+              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                {isSavingDb ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-medium border border-blue-200/70">
+                    <RefreshCw size={12} className="animate-spin" />
+                    Syncing...
+                  </span>
+                ) : dbConnected ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/70">
+                    <CheckCircle2 size={12} />
+                    Auto-Synced
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-medium border border-amber-200/70">
+                    <Database size={12} />
+                    Reconnecting...
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
 
-                  <tbody className="divide-y divide-slate-200/80">
-                    {filteredDailyLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={16} className="py-12 text-center text-slate-400">
-                          <div className="flex flex-col items-center gap-2">
-                            <ClipboardList size={28} className="text-slate-300" />
-                            <p className="text-xs font-medium text-slate-500">
-                              No daily update log rows yet.
-                            </p>
-                            <button
-                              onClick={handleAddDailyLog}
-                              className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs transition cursor-pointer"
+          {isLoading ? (
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-12 flex flex-col items-center justify-center gap-3 text-slate-500">
+              <RefreshCw size={22} className="animate-spin text-blue-600" />
+              <span className="text-xs font-medium">Loading Interview Tracker workspace...</span>
+            </div>
+          ) : (
+            <>
+              {/* ================================================================= */}
+              {/* TAB 1: DASHBOARD                                                  */}
+              {/* ================================================================= */}
+              {activeTab === 'dashboard' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {/* Left Column (7 cols): Hiring Status + Interview Funnel + Candidate Pipeline */}
+                  <div className="lg:col-span-7 space-y-5">
+                    {/* 1. MONTH-TO-DATE HIRING STATUS */}
+                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                      <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Calendar size={15} />
+                          <h2 className="text-xs font-bold tracking-wider uppercase">
+                            MONTH-TO-DATE HIRING STATUS
+                          </h2>
+                        </div>
+                        <span className="text-[11px] text-blue-100 font-medium">
+                          {dashboardMetrics.pctAchieved.toFixed(1)}% Achieved
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 text-xs">
+                        {/* Reporting Month */}
+                        <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
+                          <div className="col-span-7 font-medium text-slate-700">Reporting Month</div>
+                          <div className="col-span-5 flex items-center justify-end gap-1.5">
+                            <select
+                              value={config.reportingMonth}
+                              onChange={(e) => handleConfigChange({ reportingMonth: e.target.value })}
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-500"
                             >
-                              <Plus size={13} />
-                              <span>Add First Daily Log Row</span>
-                            </button>
+                              {MONTHS.map((m) => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              min={2020}
+                              max={2035}
+                              value={config.reportingYear}
+                              onChange={(e) => handleConfigChange({ reportingYear: Number(e.target.value) || 2026 })}
+                              className="w-16 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 text-center focus:outline-none focus:border-blue-500"
+                            />
                           </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedDailyLogs.map((row) => (
-                        <tr key={row.id} className="hover:bg-blue-50/30 transition-colors">
-                          <td className="p-1 border-r border-slate-200/70">
+                        </div>
+
+                        {/* Monthly Hiring Target (positions) */}
+                        <div className="grid grid-cols-12 items-center px-4 py-2.5 bg-amber-50/40">
+                          <div className="col-span-7 font-medium text-slate-800">
+                            Monthly Hiring Target (positions)
+                          </div>
+                          <div className="col-span-5 flex justify-end">
                             <input
-                              type="date"
-                              value={row.date || ''}
-                              onChange={(e) => handleUpdateDailyLogField(row.id, 'date', e.target.value)}
-                              className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
+                              type="number"
+                              min={0}
+                              value={config.monthlyHiringTarget}
+                              onChange={(e) =>
+                                handleConfigChange({ monthlyHiringTarget: toSafeNum(e.target.value) })
+                              }
+                              className="w-24 px-3 py-1 rounded-lg border border-amber-300 bg-amber-100/70 text-blue-700 font-bold text-xs text-center focus:outline-none focus:ring-2 focus:ring-amber-400/50"
                             />
-                          </td>
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="text"
-                              list="tracker-recruiters-datalist"
-                              value={row.submittedBy || ''}
-                              onChange={(e) => handleUpdateDailyLogField(row.id, 'submittedBy', e.target.value)}
-                              placeholder="Recruiter name"
-                              className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-800 font-medium"
-                            />
-                          </td>
-                          {(
-                            [
-                              'callsMade',
-                              'newCvsReceived',
-                              'newCvsScreened',
-                              'srcNaukri',
-                              'srcLinkedin',
-                              'srcApna',
-                              'srcReferrals',
-                              'srcOther'
-                            ] as Array<keyof DailyUpdateLogEntry>
-                          ).map((field) => (
-                            <td
-                              key={field}
-                              className={`p-1 border-r border-slate-200/70 ${field.startsWith('src') ? 'bg-blue-50/20' : ''
-                                }`}
-                            >
-                              <input
-                                type="number"
-                                min={0}
-                                value={Number(row[field] ?? 0)}
-                                onChange={(e) =>
-                                  handleUpdateDailyLogField(row.id, field, toSafeNum(e.target.value))
-                                }
-                                className="w-full px-1 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center font-medium text-slate-800"
-                              />
-                            </td>
-                          ))}
+                          </div>
+                        </div>
 
-                          {/* R1 Done Diagonal Box: Cleared to R2 (top-left) / Total R1 Done (bottom-right) */}
-                          <td className="p-1.5 border-r border-slate-200/70 text-center">
-                            <DiagonalRatioBox
-                              selectedValue={Number(row.clearedToR2 ?? 0)}
-                              totalValue={Number(row.r1Done ?? 0)}
-                              selectedTitle="Selected / Cleared to R2"
-                              totalTitle="Total R1 Done"
-                              editable
-                              onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'clearedToR2', val)}
-                              onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r1Done', val)}
-                            />
-                          </td>
+                        {/* Closed So Far (Selected/Joined) */}
+                        <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
+                          <div className="col-span-7 font-medium text-slate-700">
+                            Closed So Far (Selected/Joined)
+                          </div>
+                          <div className="col-span-5 text-right font-bold text-emerald-700 text-sm pr-2">
+                            {dashboardMetrics.closedSoFar}
+                          </div>
+                        </div>
 
-                          {/* R2 Done Diagonal Box: Cleared to R3 (top-left) / Total R2 Done (bottom-right) */}
-                          <td className="p-1.5 border-r border-slate-200/70 text-center">
-                            <DiagonalRatioBox
-                              selectedValue={Number(row.clearedToR3 ?? 0)}
-                              totalValue={Number(row.r2Done ?? 0)}
-                              selectedTitle="Selected / Cleared to R3"
-                              totalTitle="Total R2 Done"
-                              editable
-                              onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'clearedToR3', val)}
-                              onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r2Done', val)}
-                            />
-                          </td>
+                        {/* Still Open */}
+                        <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
+                          <div className="col-span-7 font-medium text-slate-700">Still Open</div>
+                          <div className="col-span-5 text-right font-bold text-slate-800 text-sm pr-2">
+                            {dashboardMetrics.stillOpen}
+                          </div>
+                        </div>
 
-                          {/* R3 Done Diagonal Box: Finally Selected (top-left) / Total R3 Done (bottom-right) */}
-                          <td className="p-1.5 border-r border-slate-200/70 text-center">
-                            <DiagonalRatioBox
-                              selectedValue={Number(row.finallySelected ?? 0)}
-                              totalValue={Number(row.r3Done ?? 0)}
-                              selectedTitle="Selected / Finalized from R3"
-                              totalTitle="Total R3 Done"
-                              editable
-                              onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'finallySelected', val)}
-                              onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r3Done', val)}
-                            />
-                          </td>
+                        {/* Days Left in Month */}
+                        <div className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
+                          <div className="col-span-7 font-medium text-slate-700">Days Left in Month</div>
+                          <div className="col-span-5 text-right font-bold text-slate-800 text-sm pr-2">
+                            {dashboardMetrics.daysLeftInMonth}
+                          </div>
+                        </div>
 
-                          {/* Shortlisted (Finalized) Box — synced in real time & opens Shortlisted Candidates Popup */}
-                          <td className="p-1.5 border-r border-slate-200/70 text-center">
-                            <div className="mx-auto w-[108px] h-[44px] rounded-lg border border-emerald-200 bg-emerald-50/50 flex items-center overflow-hidden">
-                              <input
-                                type="number"
-                                min={0}
-                                value={Number(row.finallySelected ?? 0)}
-                                title="Shortlisted / Finalized Count"
-                                aria-label="Shortlisted Count"
-                                onFocus={(e) => e.target.select()}
-                                onChange={(e) =>
-                                  handleUpdateDailyLogField(row.id, 'finallySelected', toSafeNum(e.target.value))
-                                }
-                                className="no-spinner w-11 h-full px-1 bg-transparent focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-center font-bold text-emerald-700 border-r border-emerald-200/80"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShortlistModalTarget({ mode: 'row', logId: row.id })}
-                                className="flex-1 h-full px-1.5 flex items-center justify-center gap-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100/90 transition cursor-pointer"
-                                title="Open Shortlisted Candidates popup (CV & Evaluation Form)"
-                              >
-                                <Users size={11} className="shrink-0" />
-                                <span>
-                                  List
-                                  {Array.isArray(row.shortlistedCandidates) && row.shortlistedCandidates.length > 0
-                                    ? ` (${row.shortlistedCandidates.length})`
-                                    : ''}
-                                </span>
-                              </button>
+                        {/* % of Target Achieved */}
+                        <div className="px-4 py-3 bg-slate-50/60 space-y-2">
+                          <div className="grid grid-cols-12 items-center">
+                            <div className="col-span-7 font-bold text-slate-800">% of Target Achieved</div>
+                            <div className="col-span-5 text-right font-bold text-blue-700 text-sm pr-2">
+                              {dashboardMetrics.pctAchieved.toFixed(1)}%
                             </div>
-                          </td>
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="text"
-                              value={row.remarks || ''}
-                              onChange={(e) => handleUpdateDailyLogField(row.id, 'remarks', e.target.value)}
-                              placeholder="Add remarks..."
-                              className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
+                          </div>
+                          <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-blue-600 to-emerald-500 rounded-full transition-all duration-500"
+                              style={{ width: `${Math.min(100, dashboardMetrics.pctAchieved)}%` }}
                             />
-                          </td>
-                          <td className="p-1 text-center">
-                            <button
-                              onClick={() => handleDeleteDailyLog(row.id)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                              title="Delete row"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
 
-                  {/* Totals Footer Row */}
-                  {filteredDailyLogs.length > 0 && (
-                    <tfoot>
-                      <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
-                        <td colSpan={2} className="py-2.5 px-3 border-r border-slate-200 text-left uppercase text-[11px] tracking-wider">
-                          MTD Totals ({filteredDailyLogs.length} rows)
-                        </td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.callsMade}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.newCvsReceived}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.newCvsScreened}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcNaukri}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcLinkedin}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcApna}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcReferrals}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcOther}</td>
-                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                    {/* 2. INTERVIEW FUNNEL — MONTH TO DATE */}
+                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                      <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <TrendingUp size={15} />
+                          <h2 className="text-xs font-bold tracking-wider uppercase">
+                            INTERVIEW FUNNEL — MONTH TO DATE
+                          </h2>
+                        </div>
+                        <span className="text-[11px] text-blue-100">From Daily Update Log</span>
+                      </div>
+
+                      {/* Visual Round Funnel Boxes (Selected / Total) synced live from Daily Update Log */}
+                      <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="flex flex-col items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-700">R1 Done</span>
                           <DiagonalRatioBox
-                            selectedValue={filteredLogTotals.clearedToR2}
-                            totalValue={filteredLogTotals.r1Done}
-                            selectedTitle="Total Cleared to R2"
+                            selectedValue={dashboardMetrics.funnel.clearedToR2}
+                            totalValue={dashboardMetrics.funnel.r1Done}
+                            selectedTitle="Cleared to R2"
                             totalTitle="Total R1 Done"
                             isTotalsRow
                           />
-                        </td>
-                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <span className="text-[10px] text-slate-500">Cleared / Total</span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-700">R2 Done</span>
                           <DiagonalRatioBox
-                            selectedValue={filteredLogTotals.clearedToR3}
-                            totalValue={filteredLogTotals.r2Done}
-                            selectedTitle="Total Cleared to R3"
+                            selectedValue={dashboardMetrics.funnel.clearedToR3}
+                            totalValue={dashboardMetrics.funnel.r2Done}
+                            selectedTitle="Cleared to R3"
                             totalTitle="Total R2 Done"
                             isTotalsRow
                           />
-                        </td>
-                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <span className="text-[10px] text-slate-500">Cleared / Total</span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-700">R3 Done</span>
                           <DiagonalRatioBox
-                            selectedValue={filteredLogTotals.finallySelected}
-                            totalValue={filteredLogTotals.r3Done}
-                            selectedTitle="Total Finalized from R3"
+                            selectedValue={dashboardMetrics.funnel.finallySelected}
+                            totalValue={dashboardMetrics.funnel.r3Done}
+                            selectedTitle="Finally Selected"
                             totalTitle="Total R3 Done"
                             isTotalsRow
                           />
-                        </td>
-                        <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                          <span className="text-[10px] text-slate-500">Selected / Total</span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-emerald-700">Shortlisted</span>
                           <button
                             type="button"
                             onClick={() => setShortlistModalTarget({ mode: 'all' })}
-                            className="mx-auto w-[108px] h-[44px] rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center gap-1.5 font-bold text-xs text-emerald-700 shadow-2xs transition cursor-pointer"
-                            title="Open all Shortlisted Candidates popup"
+                            className="w-[96px] h-[44px] rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center gap-1.5 font-bold text-sm text-emerald-700 shadow-2xs transition cursor-pointer"
+                            title="Click to view all Shortlisted Candidates, CVs & Evaluation Forms"
                           >
-                            <span>{filteredLogTotals.finallySelected}</span>
-                            <span className="text-[10px] font-semibold underline">Shortlisted</span>
+                            <span>{dashboardMetrics.funnel.finallySelected}</span>
+                            <ExternalLink size={12} className="text-emerald-600" />
                           </button>
-                        </td>
-                        <td colSpan={2} className="py-2.5 px-2" />
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
+                          <span className="text-[10px] text-emerald-600 font-medium">Finalized • View List</span>
+                        </div>
+                      </div>
 
-              {filteredDailyLogs.length > 0 && (
-                <Pagination
-                  currentPage={safeLogPage}
-                  totalItems={filteredDailyLogs.length}
-                  pageSize={logPageSize}
-                  onPageChange={setLogPage}
-                  onPageSizeChange={setLogPageSize}
-                  pageSizeOptions={[10, 20, 50, 100]}
-                  itemLabel="logs"
-                />
-              )}
-            </div>
-          )}
-
-          {/* ================================================================= */}
-          {/* TAB 3: CANDIDATE-WISE INTERVIEW TRACKER                           */}
-          {/* ================================================================= */}
-          {activeTab === 'candidate-tracker' && (
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-              {/* Sub-header & Controls */}
-              <div className="px-4 py-3 border-b border-slate-200 flex flex-col gap-3 bg-slate-50/50">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-bold text-[#1e3a6d] tracking-wide uppercase">
-                      CANDIDATE-WISE INTERVIEW TRACKER
-                    </h2>
-                    <p className="text-[11px] text-slate-500 italic">
-                      One row per candidate. &apos;Final Status&apos; drives the Dashboard pipeline counts — use the exact dropdown values.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={handleSyncFromAts}
-                      disabled={isSyncingAts}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs transition cursor-pointer disabled:opacity-60"
-                      title="Pull existing ATS candidates into this tracker"
-                    >
-                      <Database size={13} className={isSyncingAts ? 'animate-pulse text-blue-600' : 'text-blue-600'} />
-                      <span>{isSyncingAts ? 'Syncing...' : 'Sync from ATS'}</span>
-                    </button>
-
-                    <button
-                      onClick={() => setIsAddingCandidate((v) => !v)}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
-                    >
-                      <Plus size={14} />
-                      <span>Add Candidate Row</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Filter Row */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[200px] max-w-xs">
-                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={candSearch}
-                      onChange={(e) => setCandSearch(e.target.value)}
-                      placeholder="Search candidate, position, remarks..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-slate-400">
-                    <Filter size={13} />
-                  </div>
-
-                  <select
-                    value={candSourceFilter}
-                    onChange={(e) => setCandSourceFilter(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="all">All Sources</option>
-                    {SOURCE_OPTIONS.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={candStatusFilter}
-                    onChange={(e) => setCandStatusFilter(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="all">All Final Statuses</option>
-                    {FINAL_STATUS_OPTIONS.filter(Boolean).map((st) => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={candRecruiterFilter}
-                    onChange={(e) => setCandRecruiterFilter(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="all">All Recruiters</option>
-                    {recruiterOptions.map((r) => (
-                      <option key={r} value={r}>{r}</option>
-                    ))}
-                  </select>
-
-                  {/* Date Filter Option */}
-                  <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2 py-1">
-                    <Calendar size={12} className="text-slate-400 shrink-0" />
-                    <select
-                      value={candDateField}
-                      onChange={(e) =>
-                        setCandDateField(
-                          e.target.value as 'cvReceivedDate' | 'r1InterviewDate' | 'r2InterviewDate' | 'offerJoiningDate'
-                        )
-                      }
-                      aria-label="Filter by date field"
-                      className="text-xs font-medium text-slate-700 bg-transparent pr-1 focus:outline-none cursor-pointer"
-                    >
-                      <option value="cvReceivedDate">CV Received Date</option>
-                      <option value="r1InterviewDate">R1 Interview Date</option>
-                      <option value="r2InterviewDate">R2 Interview Date</option>
-                      <option value="offerJoiningDate">Offer/Joining Date</option>
-                    </select>
-                    <span className="text-slate-300">|</span>
-                    <input
-                      type="date"
-                      value={candDateFrom}
-                      onChange={(e) => setCandDateFrom(e.target.value)}
-                      title="From Date"
-                      aria-label="Candidate From Date"
-                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
-                    />
-                    <span className="text-slate-400 text-[11px]">to</span>
-                    <input
-                      type="date"
-                      value={candDateTo}
-                      onChange={(e) => setCandDateTo(e.target.value)}
-                      title="To Date"
-                      aria-label="Candidate To Date"
-                      className="text-xs text-slate-700 bg-transparent focus:outline-none"
-                    />
-                    {(candDateFrom || candDateTo) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCandDateFrom('');
-                          setCandDateTo('');
-                        }}
-                        title="Clear date filter"
-                        className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Quick Add Candidate Form */}
-                {isAddingCandidate && (
-                  <form
-                    onSubmit={handleCreateCandidateRow}
-                    className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"
-                  >
-                    <input
-                      type="text"
-                      required
-                      placeholder="Candidate Name *"
-                      value={newCandDraft.candidateName}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, candidateName: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    />
-                    <input
-                      type="text"
-                      list="tracker-positions-datalist"
-                      placeholder="Position Applied For"
-                      value={newCandDraft.positionAppliedFor}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, positionAppliedFor: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    />
-                    <select
-                      value={newCandDraft.source}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, source: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    >
-                      {SOURCE_OPTIONS.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      title="CV Received Date"
-                      value={newCandDraft.cvReceivedDate}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, cvReceivedDate: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    />
-                    <select
-                      value={newCandDraft.finalStatus}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, finalStatus: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    >
-                      {FINAL_STATUS_OPTIONS.map((st) => (
-                        <option key={st || 'none'} value={st}>{st || 'Final Status (Select)'}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      list="tracker-recruiters-datalist"
-                      placeholder="Recruiter"
-                      value={newCandDraft.recruiter}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, recruiter: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Remarks"
-                      value={newCandDraft.remarks}
-                      onChange={(e) => setNewCandDraft((p) => ({ ...p, remarks: e.target.value }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    />
-                    <div className="flex items-center gap-2 justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingCandidate(false)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-medium cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-3.5 py-1.5 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-white font-semibold cursor-pointer"
-                      >
-                        Save Row
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-
-              {/* 13-Column Candidate Tracker Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-xs min-w-[1520px]">
-                  <thead>
-                    <tr className="bg-[#1e3a6d] text-white text-[11px] font-semibold">
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-14">S.No</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-left w-44">Candidate Name</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-left w-44">Position Applied For</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-36">Source</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">CV Received Date</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">R1 Interview Date</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-28">R1 Status</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">R2 Interview Date</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-28">R2 Status</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-48">Final Status</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">Offer/Joining Date</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-40">Recruiter</th>
-                      <th className="py-2.5 px-2 border-r border-blue-800/50 text-left min-w-[190px]">Remarks</th>
-                      <th className="py-2.5 px-2 text-center w-12">Del</th>
-                    </tr>
-                  </thead>
-
-                  <tbody className="divide-y divide-slate-200/80">
-                    {filteredCandidates.length === 0 ? (
-                      <tr>
-                        <td colSpan={14} className="py-12 text-center text-slate-400">
-                          <div className="flex flex-col items-center gap-2">
-                            <Users size={28} className="text-slate-300" />
-                            <p className="text-xs font-medium text-slate-500">
-                              No candidates in the tracker yet.
-                            </p>
-                            <div className="flex items-center gap-2 mt-1">
-                              <button
-                                onClick={() => setIsAddingCandidate(true)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs transition cursor-pointer"
-                              >
-                                <Plus size={13} />
-                                <span>Add Candidate Row</span>
-                              </button>
-                              <button
-                                onClick={handleSyncFromAts}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold text-xs transition cursor-pointer"
-                              >
-                                <Database size={13} />
-                                <span>Sync from ATS</span>
-                              </button>
+                      <div className="divide-y divide-slate-100 text-xs">
+                        {[
+                          { label: 'Total Calls Made', value: dashboardMetrics.funnel.totalCallsMade },
+                          { label: 'New CVs Received', value: dashboardMetrics.funnel.newCvsReceived },
+                          { label: 'New CVs Screened/Called', value: dashboardMetrics.funnel.newCvsScreened },
+                          { label: 'R1 Interviews Done', value: dashboardMetrics.funnel.r1Done },
+                          { label: 'Cleared to R2', value: dashboardMetrics.funnel.clearedToR2 },
+                          { label: 'R2 Interviews Done', value: dashboardMetrics.funnel.r2Done },
+                          { label: 'Cleared to R3', value: dashboardMetrics.funnel.clearedToR3 },
+                          { label: 'R3 Interviews Done', value: dashboardMetrics.funnel.r3Done },
+                          { label: 'Finally Selected', value: dashboardMetrics.funnel.finallySelected, highlight: true },
+                          { label: 'R1 → R2 Conversion', value: `${dashboardMetrics.r1ToR2Conversion}%`, isPct: true },
+                          { label: 'R2 → R3 Conversion', value: `${dashboardMetrics.r2ToR3Conversion}%`, isPct: true },
+                          { label: 'R3 → Selection Conversion', value: `${dashboardMetrics.r3ToSelectionConversion}%`, isPct: true }
+                        ].map((row) => (
+                          <div
+                            key={row.label}
+                            className={`grid grid-cols-12 items-center px-4 py-2.5 ${row.isPct ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'
+                              }`}
+                          >
+                            <div className={`col-span-8 ${row.isPct || row.highlight ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
+                              {row.label}
+                            </div>
+                            <div
+                              className={`col-span-4 text-right pr-2 font-bold text-sm ${row.highlight
+                                ? 'text-emerald-700'
+                                : row.isPct
+                                  ? 'text-blue-700'
+                                  : 'text-slate-800'
+                                }`}
+                            >
+                              {row.value}
                             </div>
                           </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedCandidates.map((row, idx) => (
-                        <tr key={row.id} className="hover:bg-blue-50/25 transition-colors">
-                          {/* 1. S.No */}
-                          <td className="p-1.5 border-r border-slate-200/70 text-center font-semibold text-slate-500">
-                            {(safeCandPage - 1) * candPageSize + idx + 1}
-                          </td>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
 
-                          {/* 2. Candidate Name */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="text"
-                              value={row.candidateName || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'candidateName', e.target.value)
-                              }
-                              className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 font-semibold text-slate-800"
-                            />
-                          </td>
+                  {/* Right Column (5 cols): Source Split + Candidate Pipeline */}
+                  <div className="lg:col-span-5 space-y-5">
+                    {/* 3. NEW CVs — SOURCE SPLIT (MTD) */}
+                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                      <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Layers size={15} />
+                          <h2 className="text-xs font-bold tracking-wider uppercase">
+                            NEW CVs — SOURCE SPLIT (MTD)
+                          </h2>
+                        </div>
+                        <span className="text-[11px] text-blue-100">From Daily Update Log</span>
+                      </div>
 
-                          {/* 3. Position Applied For */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="text"
-                              list="tracker-positions-datalist"
-                              value={row.positionAppliedFor || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'positionAppliedFor', e.target.value)
-                              }
-                              className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
-                            />
-                          </td>
+                      <div className="divide-y divide-slate-100 text-xs">
+                        {sourceSplitRows.map((src) => {
+                          const share =
+                            dashboardMetrics.totalSourceCvs > 0
+                              ? Math.round((src.count / dashboardMetrics.totalSourceCvs) * 100)
+                              : 0;
+                          return (
+                            <div key={src.label} className="px-4 py-2.5 hover:bg-slate-50/70 space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="font-medium text-slate-700">{src.label}</span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] text-slate-400">{share}%</span>
+                                  <span className="font-bold text-slate-800 text-sm w-10 text-right">
+                                    {src.count}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full ${src.color} rounded-full transition-all duration-300`}
+                                  style={{ width: `${share}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
 
-                          {/* 4. Source */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <select
-                              value={row.source || 'Naukri'}
-                              onChange={(e) => handleUpdateCandidateField(row.id, 'source', e.target.value)}
-                              className="w-full px-2 py-1 rounded-lg border border-slate-200/80 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
-                            >
-                              {SOURCE_OPTIONS.map((s) => (
-                                <option key={s} value={s}>{s}</option>
-                              ))}
-                              {row.source && !SOURCE_OPTIONS.includes(row.source as TrackerSourceOption) && (
-                                <option value={row.source}>{row.source}</option>
-                              )}
-                            </select>
-                          </td>
+                        <div className="flex items-center justify-between px-4 py-3 bg-slate-50 font-bold text-slate-900">
+                          <span>Total New CVs</span>
+                          <span className="text-sm text-blue-700">{dashboardMetrics.totalSourceCvs}</span>
+                        </div>
+                      </div>
+                    </div>
 
-                          {/* 5. CV Received Date */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="date"
-                              value={row.cvReceivedDate || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'cvReceivedDate', e.target.value)
-                              }
-                              className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
-                            />
-                          </td>
+                    {/* 4. CANDIDATE PIPELINE — CURRENT STATUS */}
+                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                      <div className="bg-[#2b4c8c] text-white px-4 py-2.5 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Users size={15} />
+                          <h2 className="text-xs font-bold tracking-wider uppercase">
+                            CANDIDATE PIPELINE — CURRENT STATUS
+                          </h2>
+                        </div>
+                        <span className="text-[11px] text-blue-100">From Candidate Tracker</span>
+                      </div>
 
-                          {/* 6. R1 Interview Date */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="date"
-                              value={row.r1InterviewDate || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'r1InterviewDate', e.target.value)
-                              }
-                              className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
-                            />
-                          </td>
+                      <div className="divide-y divide-slate-100 text-xs">
+                        {[
+                          { label: 'In Pipeline (R1 Pending)', count: dashboardMetrics.pipeline.inPipelineR1Pending, tone: 'text-sky-700' },
+                          { label: 'R1 Cleared / R2 Pending', count: dashboardMetrics.pipeline.r1ClearedR2Pending, tone: 'text-blue-700' },
+                          { label: 'R2 Cleared / Offer Pending', count: dashboardMetrics.pipeline.r2ClearedOfferPending, tone: 'text-indigo-700' },
+                          { label: 'Selected', count: dashboardMetrics.pipeline.selected, tone: 'text-emerald-700' },
+                          { label: 'Joined', count: dashboardMetrics.pipeline.joined, tone: 'text-teal-700' },
+                          { label: 'Rejected', count: dashboardMetrics.pipeline.rejected, tone: 'text-rose-700' },
+                          { label: 'Not Interested', count: dashboardMetrics.pipeline.dropped, tone: 'text-slate-600' }
+                        ].map((row) => (
+                          <div key={row.label} className="grid grid-cols-12 items-center px-4 py-2.5 hover:bg-slate-50/70">
+                            <div className="col-span-9 font-medium text-slate-700">{row.label}</div>
+                            <div className={`col-span-3 text-right pr-2 font-bold text-sm ${row.tone}`}>
+                              {row.count}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
 
-                          {/* 7. R1 Status */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <select
-                              value={row.r1Status || ''}
-                              onChange={(e) => handleUpdateCandidateField(row.id, 'r1Status', e.target.value)}
-                              className={`w-full px-2 py-1 rounded-lg border text-xs text-center focus:outline-none focus:border-blue-500 ${getRoundStatusBadgeClass(
-                                row.r1Status || ''
-                              )}`}
-                            >
-                              {ROUND_STATUS_OPTIONS.map((st) => (
-                                <option key={st || 'blank'} value={st}>{st || '—'}</option>
-                              ))}
-                            </select>
-                          </td>
-
-                          {/* 8. R2 Interview Date */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="date"
-                              value={row.r2InterviewDate || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'r2InterviewDate', e.target.value)
-                              }
-                              className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
-                            />
-                          </td>
-
-                          {/* 9. R2 Status */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <select
-                              value={row.r2Status || ''}
-                              onChange={(e) => handleUpdateCandidateField(row.id, 'r2Status', e.target.value)}
-                              className={`w-full px-2 py-1 rounded-lg border text-xs text-center focus:outline-none focus:border-blue-500 ${getRoundStatusBadgeClass(
-                                row.r2Status || ''
-                              )}`}
-                            >
-                              {
-                                R2_STATUS_OPTIONS.map((st) => (
-                                  <option key={st || 'blank'} value={st}>{st || '—'}</option>
-                                ))
-                              }
-                            </select>
-                          </td>
-
-                          {/* 10. Final Status */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <select
-                              value={row.finalStatus || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'finalStatus', e.target.value)
-                              }
-                              className={`w-full px-2 py-1 rounded-lg border text-xs text-center focus:outline-none focus:border-blue-500 ${getFinalStatusBadgeClass(
-                                row.finalStatus || ''
-                              )}`}
-                            >
-                              {FINAL_STATUS_OPTIONS.map((st) => (
-                                <option key={st || 'blank'} value={st}>{st || '—'}</option>
-                              ))}
-                            </select>
-                          </td>
-
-                          {/* 11. Offer/Joining Date */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="date"
-                              value={row.offerJoiningDate || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'offerJoiningDate', e.target.value)
-                              }
-                              className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
-                            />
-                          </td>
-
-                          {/* 12. Recruiter */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <select
-                              value={row.recruiter || ''}
-                              onChange={(e) =>
-                                handleUpdateCandidateField(row.id, 'recruiter', e.target.value)
-                              }
-                              className="w-full px-2.5 py-1 rounded-full border border-sky-200 bg-sky-100/80 text-sky-900 font-medium text-xs text-center focus:outline-none focus:border-blue-500"
-                            >
-                              <option value="">—</option>
-                              {recruiterOptions.map((r) => (
-                                <option key={r} value={r}>{r}</option>
-                              ))}
-                            </select>
-                          </td>
-
-                          {/* 13. Remarks */}
-                          <td className="p-1 border-r border-slate-200/70">
-                            <input
-                              type="text"
-                              value={row.remarks || ''}
-                              onChange={(e) => handleUpdateCandidateField(row.id, 'remarks', e.target.value)}
-                              placeholder="Add remarks..."
-                              className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
-                            />
-                          </td>
-
-                          {/* Delete Action */}
-                          <td className="p-1 text-center">
-                            <button
-                              onClick={() => handleDeleteCandidateRow(row.id)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                              title="Delete candidate row"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {filteredCandidates.length > 0 && (
-                <Pagination
-                  currentPage={safeCandPage}
-                  totalItems={filteredCandidates.length}
-                  pageSize={candPageSize}
-                  onPageChange={setCandPage}
-                  onPageSizeChange={setCandPageSize}
-                  pageSizeOptions={[10, 20, 50, 100]}
-                  itemLabel="candidates"
-                />
+                      {/* Secondary status summary if Hold / Pending / Offered Not accepted exist */}
+                      {(dashboardMetrics.pipeline.hold > 0 ||
+                        dashboardMetrics.pipeline.pending > 0 ||
+                        dashboardMetrics.pipeline.offeredNotAccepted > 0) && (
+                          <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap gap-2 text-[11px]">
+                            {dashboardMetrics.pipeline.hold > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
+                                Hold: {dashboardMetrics.pipeline.hold}
+                              </span>
+                            )}
+                            {dashboardMetrics.pipeline.pending > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
+                                Pending: {dashboardMetrics.pipeline.pending}
+                              </span>
+                            )}
+                            {dashboardMetrics.pipeline.offeredNotAccepted > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 font-medium">
+                                Offered Not Accepted: {dashboardMetrics.pipeline.offeredNotAccepted}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                    </div>
+                  </div>
+                </div>
               )}
-            </div>
+
+              {/* ================================================================= */}
+              {/* TAB 2: DAILY TALENT UPDATE LOG                                    */}
+              {/* ================================================================= */}
+              {activeTab === 'update-log' && (
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                  {/* Sub-header & Toolbar */}
+                  <div className="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                    <div>
+                      <h2 className="text-sm font-bold text-[#1e3a6d] tracking-wide uppercase">
+                        DAILY TALENT UPDATE LOG
+                      </h2>
+                      <p className="text-[11px] text-slate-500 italic">
+                        Fill in ONE row per working day. Numeric cells feed the Dashboard automatically.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative">
+                        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={logSearch}
+                          onChange={(e) => setLogSearch(e.target.value)}
+                          placeholder="Search date, recruiter, remarks..."
+                          className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500 w-48"
+                        />
+                      </div>
+
+                      <select
+                        value={logRecruiterFilter}
+                        onChange={(e) => setLogRecruiterFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+                      >
+                        <option value="all">All Recruiters</option>
+                        {recruiterOptions.map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+
+                      {/* Date Range Filter */}
+                      <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2 py-1">
+                        <Calendar size={12} className="text-slate-400 shrink-0" />
+                        <input
+                          type="date"
+                          value={logDateFrom}
+                          onChange={(e) => setLogDateFrom(e.target.value)}
+                          title="From Date"
+                          aria-label="Log From Date"
+                          className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                        />
+                        <span className="text-slate-400 text-[11px]">to</span>
+                        <input
+                          type="date"
+                          value={logDateTo}
+                          onChange={(e) => setLogDateTo(e.target.value)}
+                          title="To Date"
+                          aria-label="Log To Date"
+                          className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                        />
+                        {(logDateFrom || logDateTo) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLogDateFrom('');
+                              setLogDateTo('');
+                            }}
+                            title="Clear date filter"
+                            className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        onClick={handleAddDailyLog}
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+                      >
+                        <Plus size={14} />
+                        <span>Add Daily Row</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 16-Column Spreadsheet Table with Diagonal-Split Round Funnel Boxes */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs min-w-[1440px]">
+                      <thead>
+                        {/* Group Header Row */}
+                        <tr className="bg-[#2b4c8c] text-white">
+                          <th colSpan={3} className="py-1.5 px-2 border-r border-blue-800/60" />
+                          <th
+                            colSpan={5}
+                            className="py-1.5 px-2 text-center font-bold tracking-wide text-[11px] uppercase border-r border-blue-800/60 bg-[#1e3a6d]"
+                          >
+                            Source Split — New CVs
+                          </th>
+                          <th
+                            colSpan={4}
+                            className="py-1.5 px-2 text-center font-bold tracking-wide text-[10px] uppercase border-r border-blue-800/60 bg-[#1e3a6d]"
+                          >
+                            Interview Rounds (Selected / Total)
+                          </th>
+                          <th colSpan={2} className="py-1.5 px-2" />
+                        </tr>
+                        {/* Column Header Row */}
+                        <tr className="bg-[#1e3a6d] text-white text-[11px] font-semibold">
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">Date</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-left w-40">Submitted By</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20">Calls Made</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Naukri</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: LinkedIn</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Apna</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-24 bg-[#24437a]">Src: Referrals</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-20 bg-[#24437a]">Src: Other</th>
+                          <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                            <div>R1 Done</div>
+                            <div className="text-[9px] font-normal text-blue-200/90">Cleared / Total</div>
+                          </th>
+                          <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                            <div>R2 Done</div>
+                            <div className="text-[9px] font-normal text-blue-200/90">Cleared / Total</div>
+                          </th>
+                          <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                            <div>R3 Done</div>
+                            <div className="text-[9px] font-normal text-blue-200/90">Selected / Total</div>
+                          </th>
+                          <th className="py-2 px-2 border-r border-blue-800/50 text-center w-28">
+                            <div>Shortlisted</div>
+                            <div className="text-[9px] font-normal text-emerald-200/90">Finalized • View List</div>
+                          </th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-left min-w-[200px]">Remarks</th>
+                          <th className="py-2.5 px-2 text-center w-12">Del</th>
+                        </tr>
+                      </thead>
+
+                      <tbody className="divide-y divide-slate-200/80">
+                        {filteredDailyLogs.length === 0 ? (
+                          <tr>
+                            <td colSpan={14} className="py-12 text-center text-slate-400">
+                              <div className="flex flex-col items-center gap-2">
+                                <ClipboardList size={28} className="text-slate-300" />
+                                <p className="text-xs font-medium text-slate-500">
+                                  No daily update log rows yet.
+                                </p>
+                                <button
+                                  onClick={handleAddDailyLog}
+                                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs transition cursor-pointer"
+                                >
+                                  <Plus size={13} />
+                                  <span>Add First Daily Log Row</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : (
+                          paginatedDailyLogs.map((row) => (
+                            <tr key={row.id} className="hover:bg-blue-50/30 transition-colors">
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="date"
+                                  value={row.date || ''}
+                                  onChange={(e) => handleUpdateDailyLogField(row.id, 'date', e.target.value)}
+                                  className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
+                                />
+                              </td>
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="text"
+                                  list="tracker-recruiters-datalist"
+                                  value={row.submittedBy || ''}
+                                  onChange={(e) => handleUpdateDailyLogField(row.id, 'submittedBy', e.target.value)}
+                                  placeholder="Recruiter name"
+                                  className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-800 font-medium"
+                                />
+                              </td>
+                              {(
+                                [
+                                  'callsMade',
+                                  'srcNaukri',
+                                  'srcLinkedin',
+                                  'srcApna',
+                                  'srcReferrals',
+                                  'srcOther'
+                                ] as Array<keyof DailyUpdateLogEntry>
+                              ).map((field) => (
+                                <td
+                                  key={field}
+                                  className={`p-1 border-r border-slate-200/70 ${field.startsWith('src') ? 'bg-blue-50/20' : ''
+                                    }`}
+                                >
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={Number(row[field] ?? 0)}
+                                    onChange={(e) =>
+                                      handleUpdateDailyLogField(row.id, field, toSafeNum(e.target.value))
+                                    }
+                                    className="w-full px-1 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center font-medium text-slate-800"
+                                  />
+                                </td>
+                              ))}
+
+                              {/* R1 Done Diagonal Box: Cleared to R2 (top-left) / Total R1 Done (bottom-right) */}
+                              <td className="p-1.5 border-r border-slate-200/70 text-center">
+                                <DiagonalRatioBox
+                                  selectedValue={Number(row.clearedToR2 ?? 0)}
+                                  totalValue={Number(row.r1Done ?? 0)}
+                                  selectedTitle="Selected / Cleared to R2"
+                                  totalTitle="Total R1 Done"
+                                  editable
+                                  onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'clearedToR2', val)}
+                                  onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r1Done', val)}
+                                />
+                              </td>
+
+                              {/* R2 Done Diagonal Box: Cleared to R3 (top-left) / Total R2 Done (bottom-right) */}
+                              <td className="p-1.5 border-r border-slate-200/70 text-center">
+                                <DiagonalRatioBox
+                                  selectedValue={Number(row.clearedToR3 ?? 0)}
+                                  totalValue={Number(row.r2Done ?? 0)}
+                                  selectedTitle="Selected / Cleared to R3"
+                                  totalTitle="Total R2 Done"
+                                  editable
+                                  onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'clearedToR3', val)}
+                                  onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r2Done', val)}
+                                />
+                              </td>
+
+                              {/* R3 Done Diagonal Box: Finally Selected (top-left) / Total R3 Done (bottom-right) */}
+                              <td className="p-1.5 border-r border-slate-200/70 text-center">
+                                <DiagonalRatioBox
+                                  selectedValue={Number(row.finallySelected ?? 0)}
+                                  totalValue={Number(row.r3Done ?? 0)}
+                                  selectedTitle="Selected / Finalized from R3"
+                                  totalTitle="Total R3 Done"
+                                  editable
+                                  onSelectedChange={(val) => handleUpdateDailyLogField(row.id, 'finallySelected', val)}
+                                  onTotalChange={(val) => handleUpdateDailyLogField(row.id, 'r3Done', val)}
+                                />
+                              </td>
+
+                              {/* Shortlisted (Finalized) Box — synced in real time & opens Shortlisted Candidates Popup */}
+                              <td className="p-1.5 border-r border-slate-200/70 text-center">
+                                <div className="mx-auto w-[108px] h-[44px] rounded-lg border border-emerald-200 bg-emerald-50/50 flex items-center overflow-hidden">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={Number(row.finallySelected ?? 0)}
+                                    title="Shortlisted / Finalized Count"
+                                    aria-label="Shortlisted Count"
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(e) =>
+                                      handleUpdateDailyLogField(row.id, 'finallySelected', toSafeNum(e.target.value))
+                                    }
+                                    className="no-spinner w-11 h-full px-1 bg-transparent focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-center font-bold text-emerald-700 border-r border-emerald-200/80"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShortlistModalTarget({ mode: 'row', logId: row.id })}
+                                    className="flex-1 h-full px-1.5 flex items-center justify-center gap-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100/90 transition cursor-pointer"
+                                    title="Open Shortlisted Candidates popup (CV & Evaluation Form)"
+                                  >
+                                    <Users size={11} className="shrink-0" />
+                                    <span>
+                                      List
+                                      {Array.isArray(row.shortlistedCandidates) && row.shortlistedCandidates.length > 0
+                                        ? ` (${row.shortlistedCandidates.length})`
+                                        : ''}
+                                    </span>
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="text"
+                                  value={row.remarks || ''}
+                                  onChange={(e) => handleUpdateDailyLogField(row.id, 'remarks', e.target.value)}
+                                  placeholder="Add remarks..."
+                                  className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
+                                />
+                              </td>
+                              <td className="p-1 text-center">
+                                <button
+                                  onClick={() => handleDeleteDailyLog(row.id)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                  title="Delete row"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+
+                      {/* Totals Footer Row */}
+                      {filteredDailyLogs.length > 0 && (
+                        <tfoot>
+                          <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                            <td colSpan={2} className="py-2.5 px-3 border-r border-slate-200 text-left uppercase text-[11px] tracking-wider">
+                              MTD Totals ({filteredDailyLogs.length} rows)
+                            </td>
+                            <td className="py-2.5 px-2 border-r border-slate-200 text-center">{filteredLogTotals.callsMade}</td>
+                            <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcNaukri}</td>
+                            <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcLinkedin}</td>
+                            <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcApna}</td>
+                            <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcReferrals}</td>
+                            <td className="py-2.5 px-2 border-r border-slate-200 text-center text-blue-700">{filteredLogTotals.srcOther}</td>
+                            <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                              <DiagonalRatioBox
+                                selectedValue={filteredLogTotals.clearedToR2}
+                                totalValue={filteredLogTotals.r1Done}
+                                selectedTitle="Total Cleared to R2"
+                                totalTitle="Total R1 Done"
+                                isTotalsRow
+                              />
+                            </td>
+                            <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                              <DiagonalRatioBox
+                                selectedValue={filteredLogTotals.clearedToR3}
+                                totalValue={filteredLogTotals.r2Done}
+                                selectedTitle="Total Cleared to R3"
+                                totalTitle="Total R2 Done"
+                                isTotalsRow
+                              />
+                            </td>
+                            <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                              <DiagonalRatioBox
+                                selectedValue={filteredLogTotals.finallySelected}
+                                totalValue={filteredLogTotals.r3Done}
+                                selectedTitle="Total Finalized from R3"
+                                totalTitle="Total R3 Done"
+                                isTotalsRow
+                              />
+                            </td>
+                            <td className="py-2 px-1.5 border-r border-slate-200 text-center">
+                              <button
+                                type="button"
+                                onClick={() => setShortlistModalTarget({ mode: 'all' })}
+                                className="mx-auto w-[108px] h-[44px] rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center gap-1.5 font-bold text-xs text-emerald-700 shadow-2xs transition cursor-pointer"
+                                title="Open all Shortlisted Candidates popup"
+                              >
+                                <span>{filteredLogTotals.finallySelected}</span>
+                                <span className="text-[10px] font-semibold underline">Shortlisted</span>
+                              </button>
+                            </td>
+                            <td colSpan={2} className="py-2.5 px-2" />
+                          </tr>
+                        </tfoot>
+                      )}
+                    </table>
+                  </div>
+
+                  {filteredDailyLogs.length > 0 && (
+                    <Pagination
+                      currentPage={safeLogPage}
+                      totalItems={filteredDailyLogs.length}
+                      pageSize={logPageSize}
+                      onPageChange={setLogPage}
+                      onPageSizeChange={setLogPageSize}
+                      pageSizeOptions={[10, 20, 50, 100]}
+                      itemLabel="logs"
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* ================================================================= */}
+              {/* TAB 3: CANDIDATE-WISE INTERVIEW TRACKER                           */}
+              {/* ================================================================= */}
+              {activeTab === 'candidate-tracker' && (
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                  {/* Sub-header & Controls */}
+                  <div className="px-4 py-3 border-b border-slate-200 flex flex-col gap-3 bg-slate-50/50">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-[#1e3a6d] tracking-wide uppercase">
+                          CANDIDATE-WISE INTERVIEW TRACKER
+                        </h2>
+                        <p className="text-[11px] text-slate-500 italic">
+                          One row per candidate. &apos;Final Status&apos; drives the Dashboard pipeline counts — use the exact dropdown values.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={handleSyncFromAts}
+                          disabled={isSyncingAts}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs transition cursor-pointer disabled:opacity-60"
+                          title="Pull existing ATS candidates into this tracker"
+                        >
+                          <Database size={13} className={isSyncingAts ? 'animate-pulse text-blue-600' : 'text-blue-600'} />
+                          <span>{isSyncingAts ? 'Syncing...' : 'Sync from ATS'}</span>
+                        </button>
+
+                        <button
+                          onClick={() => setIsAddingCandidate((v) => !v)}
+                          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+                        >
+                          <Plus size={14} />
+                          <span>Add Candidate Row</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Filter Row */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative flex-1 min-w-[200px] max-w-xs">
+                        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={candSearch}
+                          onChange={(e) => setCandSearch(e.target.value)}
+                          placeholder="Search candidate, position, remarks..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-slate-400">
+                        <Filter size={13} />
+                      </div>
+
+                      <select
+                        value={candSourceFilter}
+                        onChange={(e) => setCandSourceFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+                      >
+                        <option value="all">All Sources</option>
+                        {SOURCE_OPTIONS.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={candStatusFilter}
+                        onChange={(e) => setCandStatusFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+                      >
+                        <option value="all">All Final Statuses</option>
+                        {FINAL_STATUS_OPTIONS.filter(Boolean).map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={candRecruiterFilter}
+                        onChange={(e) => setCandRecruiterFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+                      >
+                        <option value="all">All Recruiters</option>
+                        {recruiterOptions.map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+
+                      {/* Date Filter Option */}
+                      <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2 py-1">
+                        <Calendar size={12} className="text-slate-400 shrink-0" />
+                        <select
+                          value={candDateField}
+                          onChange={(e) =>
+                            setCandDateField(
+                              e.target.value as 'cvReceivedDate' | 'r1InterviewDate' | 'r2InterviewDate' | 'offerJoiningDate'
+                            )
+                          }
+                          aria-label="Filter by date field"
+                          className="text-xs font-medium text-slate-700 bg-transparent pr-1 focus:outline-none cursor-pointer"
+                        >
+                          <option value="cvReceivedDate">CV Received Date</option>
+                          <option value="r1InterviewDate">R1 Interview Date</option>
+                          <option value="r2InterviewDate">R2 Interview Date</option>
+                          <option value="offerJoiningDate">Offer/Joining Date</option>
+                        </select>
+                        <span className="text-slate-300">|</span>
+                        <input
+                          type="date"
+                          value={candDateFrom}
+                          onChange={(e) => setCandDateFrom(e.target.value)}
+                          title="From Date"
+                          aria-label="Candidate From Date"
+                          className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                        />
+                        <span className="text-slate-400 text-[11px]">to</span>
+                        <input
+                          type="date"
+                          value={candDateTo}
+                          onChange={(e) => setCandDateTo(e.target.value)}
+                          title="To Date"
+                          aria-label="Candidate To Date"
+                          className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                        />
+                        {(candDateFrom || candDateTo) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCandDateFrom('');
+                              setCandDateTo('');
+                            }}
+                            title="Clear date filter"
+                            className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Quick Add Candidate Form */}
+                    {isAddingCandidate && (
+                      <form
+                        onSubmit={handleCreateCandidateRow}
+                        className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder="Candidate Name *"
+                          value={newCandDraft.candidateName}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, candidateName: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        />
+                        <input
+                          type="text"
+                          list="tracker-positions-datalist"
+                          placeholder="Position Applied For"
+                          value={newCandDraft.positionAppliedFor}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, positionAppliedFor: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        />
+                        <select
+                          value={newCandDraft.source}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, source: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        >
+                          {SOURCE_OPTIONS.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="date"
+                          title="CV Received Date"
+                          value={newCandDraft.cvReceivedDate}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, cvReceivedDate: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        />
+                        <select
+                          value={newCandDraft.finalStatus}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, finalStatus: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        >
+                          {FINAL_STATUS_OPTIONS.map((st) => (
+                            <option key={st || 'none'} value={st}>{st || 'Final Status (Select)'}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          list="tracker-recruiters-datalist"
+                          placeholder="Recruiter"
+                          value={newCandDraft.recruiter}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, recruiter: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Remarks"
+                          value={newCandDraft.remarks}
+                          onChange={(e) => setNewCandDraft((p) => ({ ...p, remarks: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+                        />
+                        <div className="flex items-center gap-2 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setIsAddingCandidate(false)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-medium cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="px-3.5 py-1.5 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-white font-semibold cursor-pointer"
+                          >
+                            Save Row
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+
+                  {/* 13-Column Candidate Tracker Table */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs min-w-[1520px]">
+                      <thead>
+                        <tr className="bg-[#1e3a6d] text-white text-[11px] font-semibold">
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-14">S.No</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-left w-44">Candidate Name</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-left w-44">Position Applied For</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-36">Source</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">CV Received Date</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">R1 Interview Date</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-28">R1 Status</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">R2 Interview Date</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-28">R2 Status</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-48">Final Status</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-32">Offer/Joining Date</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-center w-40">Recruiter</th>
+                          <th className="py-2.5 px-2 border-r border-blue-800/50 text-left min-w-[190px]">Remarks</th>
+                          <th className="py-2.5 px-2 text-center w-12">Del</th>
+                        </tr>
+                      </thead>
+
+                      <tbody className="divide-y divide-slate-200/80">
+                        {filteredCandidates.length === 0 ? (
+                          <tr>
+                            <td colSpan={14} className="py-12 text-center text-slate-400">
+                              <div className="flex flex-col items-center gap-2">
+                                <Users size={28} className="text-slate-300" />
+                                <p className="text-xs font-medium text-slate-500">
+                                  No candidates in the tracker yet.
+                                </p>
+                                <div className="flex items-center gap-2 mt-1">
+                                  <button
+                                    onClick={() => setIsAddingCandidate(true)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs transition cursor-pointer"
+                                  >
+                                    <Plus size={13} />
+                                    <span>Add Candidate Row</span>
+                                  </button>
+                                  <button
+                                    onClick={handleSyncFromAts}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold text-xs transition cursor-pointer"
+                                  >
+                                    <Database size={13} />
+                                    <span>Sync from ATS</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : (
+                          paginatedCandidates.map((row, idx) => (
+                            <tr key={row.id} className="hover:bg-blue-50/25 transition-colors">
+                              {/* 1. S.No */}
+                              <td className="p-1.5 border-r border-slate-200/70 text-center font-semibold text-slate-500">
+                                {(safeCandPage - 1) * candPageSize + idx + 1}
+                              </td>
+
+                              {/* 2. Candidate Name */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="text"
+                                  value={row.candidateName || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'candidateName', e.target.value)
+                                  }
+                                  className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 font-semibold text-slate-800"
+                                />
+                              </td>
+
+                              {/* 3. Position Applied For */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="text"
+                                  list="tracker-positions-datalist"
+                                  value={row.positionAppliedFor || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'positionAppliedFor', e.target.value)
+                                  }
+                                  className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
+                                />
+                              </td>
+
+                              {/* 4. Source */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <select
+                                  value={row.source || 'Naukri'}
+                                  onChange={(e) => handleUpdateCandidateField(row.id, 'source', e.target.value)}
+                                  className="w-full px-2 py-1 rounded-lg border border-slate-200/80 bg-white text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+                                >
+                                  {SOURCE_OPTIONS.map((s) => (
+                                    <option key={s} value={s}>{s}</option>
+                                  ))}
+                                  {row.source && !SOURCE_OPTIONS.includes(row.source as TrackerSourceOption) && (
+                                    <option value={row.source}>{row.source}</option>
+                                  )}
+                                </select>
+                              </td>
+
+                              {/* 5. CV Received Date */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="date"
+                                  value={row.cvReceivedDate || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'cvReceivedDate', e.target.value)
+                                  }
+                                  className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
+                                />
+                              </td>
+
+                              {/* 6. R1 Interview Date */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="date"
+                                  value={row.r1InterviewDate || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'r1InterviewDate', e.target.value)
+                                  }
+                                  className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
+                                />
+                              </td>
+
+                              {/* 7. R1 Status */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <select
+                                  value={row.r1Status || ''}
+                                  onChange={(e) => handleUpdateCandidateField(row.id, 'r1Status', e.target.value)}
+                                  className={`w-full px-2 py-1 rounded-lg border text-xs text-center focus:outline-none focus:border-blue-500 ${getRoundStatusBadgeClass(
+                                    row.r1Status || ''
+                                  )}`}
+                                >
+                                  {ROUND_STATUS_OPTIONS.map((st) => (
+                                    <option key={st || 'blank'} value={st}>{st || '—'}</option>
+                                  ))}
+                                </select>
+                              </td>
+
+                              {/* 8. R2 Interview Date */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="date"
+                                  value={row.r2InterviewDate || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'r2InterviewDate', e.target.value)
+                                  }
+                                  className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
+                                />
+                              </td>
+
+                              {/* 9. R2 Status */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <select
+                                  value={row.r2Status || ''}
+                                  onChange={(e) => handleUpdateCandidateField(row.id, 'r2Status', e.target.value)}
+                                  className={`w-full px-2 py-1 rounded-lg border text-xs text-center focus:outline-none focus:border-blue-500 ${getRoundStatusBadgeClass(
+                                    row.r2Status || ''
+                                  )}`}
+                                >
+                                  {
+                                    R2_STATUS_OPTIONS.map((st) => (
+                                      <option key={st || 'blank'} value={st}>{st || '—'}</option>
+                                    ))
+                                  }
+                                </select>
+                              </td>
+
+                              {/* 10. Final Status */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <select
+                                  value={row.finalStatus || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'finalStatus', e.target.value)
+                                  }
+                                  className={`w-full px-2 py-1 rounded-lg border text-xs text-center focus:outline-none focus:border-blue-500 ${getFinalStatusBadgeClass(
+                                    row.finalStatus || ''
+                                  )}`}
+                                >
+                                  {FINAL_STATUS_OPTIONS.map((st) => (
+                                    <option key={st || 'blank'} value={st}>{st || '—'}</option>
+                                  ))}
+                                </select>
+                              </td>
+
+                              {/* 11. Offer/Joining Date */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="date"
+                                  value={row.offerJoiningDate || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'offerJoiningDate', e.target.value)
+                                  }
+                                  className="w-full px-1.5 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center text-slate-700"
+                                />
+                              </td>
+
+                              {/* 12. Recruiter */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <select
+                                  value={row.recruiter || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCandidateField(row.id, 'recruiter', e.target.value)
+                                  }
+                                  className="w-full px-2.5 py-1 rounded-full border border-sky-200 bg-sky-100/80 text-sky-900 font-medium text-xs text-center focus:outline-none focus:border-blue-500"
+                                >
+                                  <option value="">—</option>
+                                  {recruiterOptions.map((r) => (
+                                    <option key={r} value={r}>{r}</option>
+                                  ))}
+                                </select>
+                              </td>
+
+                              {/* 13. Remarks */}
+                              <td className="p-1 border-r border-slate-200/70">
+                                <input
+                                  type="text"
+                                  value={row.remarks || ''}
+                                  onChange={(e) => handleUpdateCandidateField(row.id, 'remarks', e.target.value)}
+                                  placeholder="Add remarks..."
+                                  className="w-full px-2 py-1 rounded bg-transparent hover:bg-white focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
+                                />
+                              </td>
+
+                              {/* Delete Action */}
+                              <td className="p-1 text-center">
+                                <button
+                                  onClick={() => handleDeleteCandidateRow(row.id)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                  title="Delete candidate row"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {filteredCandidates.length > 0 && (
+                    <Pagination
+                      currentPage={safeCandPage}
+                      totalItems={filteredCandidates.length}
+                      pageSize={candPageSize}
+                      onPageChange={setCandPage}
+                      onPageSizeChange={setCandPageSize}
+                      pageSizeOptions={[10, 20, 50, 100]}
+                      itemLabel="candidates"
+                    />
+                  )}
+                </div>
+              )}
+            </>
           )}
-        </>
-      )}
         </>
       )}
 
@@ -3447,10 +3441,10 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
                               }
                               title="Final decision for this candidate"
                               className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer focus:outline-none focus:ring-1 transition ${item.decisionStatus === 'Selected'
-                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 focus:ring-emerald-400'
-                                  : item.decisionStatus === 'Rejected'
-                                    ? 'border-rose-300 bg-rose-50 text-rose-700 focus:ring-rose-400'
-                                    : 'border-slate-200 bg-white text-slate-600 focus:ring-blue-400'
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 focus:ring-emerald-400'
+                                : item.decisionStatus === 'Rejected'
+                                  ? 'border-rose-300 bg-rose-50 text-rose-700 focus:ring-rose-400'
+                                  : 'border-slate-200 bg-white text-slate-600 focus:ring-blue-400'
                                 }`}
                             >
                               <option value="">Decision...</option>

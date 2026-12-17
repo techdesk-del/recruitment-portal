@@ -18,6 +18,9 @@ const MONTHS = [
 const DEFAULT_EVAL_GDOC_URL =
   'https://docs.google.com/document/d/1MilgzGLXLgY1nrxpwcMH5xBQvOaIA6Oi/edit?usp=sharing&ouid=116022720453662101644&rtpof=true&sd=true';
 
+// Auto-sync Daily Update Log from Candidate Tracker for 2026-12-12 and all dates onward
+const AUTO_SYNC_FROM_DATE = '2026-12-12';
+
 // In-memory dual-persistence fallback store
 let inMemoryConfig = {
   id: 'default',
@@ -109,10 +112,191 @@ function formatDisplayDate(isoDate) {
   return `${d.getDate()}-${shortMonths[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`;
 }
 
+function getCandidateCallingDate(cand) {
+  return toIsoDateOnly(cand?.cvReceivedDate || cand?.r1InterviewDate || '');
+}
+
+function classifySourceField(source) {
+  const s = String(source || '').trim().toLowerCase();
+  if (s.includes('naukri')) return 'srcNaukri';
+  if (s.includes('linkedin')) return 'srcLinkedin';
+  if (s.includes('apna')) return 'srcApna';
+  if (s.includes('referral')) return 'srcReferrals';
+  return 'srcOther';
+}
+
+export async function recalculateDailyLogsForDates(datesArg = 'ALL', { broadcast = true } = {}) {
+  try {
+    await ensureDBConnected();
+    const dbReady = getMongoConnectionStatus();
+
+    const allCands = dbReady
+      ? await CandidateTrackerEntry.find({}).lean()
+      : inMemoryCandidateEntries;
+    const allLogs = dbReady
+      ? await DailyUpdateLog.find({}).sort({ date: 1, createdAt: 1 }).lean()
+      : inMemoryDailyLogs;
+
+    // Group candidate calling entries by ISO date (>= AUTO_SYNC_FROM_DATE)
+    const candsByDate = new Map();
+    for (const c of allCands) {
+      const d = getCandidateCallingDate(c);
+      if (!d || d < AUTO_SYNC_FROM_DATE) continue;
+      if (!candsByDate.has(d)) candsByDate.set(d, []);
+      candsByDate.get(d).push(c);
+    }
+
+    const logByDate = new Map();
+    for (const l of allLogs) {
+      if (l?.date) logByDate.set(l.date, l);
+    }
+
+    const targetDatesSet = new Set();
+    if (datesArg === 'ALL') {
+      for (const d of candsByDate.keys()) targetDatesSet.add(d);
+      for (const l of allLogs) {
+        if (l?.date && l.date >= AUTO_SYNC_FROM_DATE) targetDatesSet.add(l.date);
+      }
+    } else if (Array.isArray(datesArg)) {
+      for (const raw of datesArg) {
+        const d = toIsoDateOnly(raw);
+        if (d && d >= AUTO_SYNC_FROM_DATE) targetDatesSet.add(d);
+      }
+    }
+
+    const sortedDates = Array.from(targetDatesSet).sort();
+    const updatedLogs = [];
+
+    for (const date of sortedDates) {
+      const entries = candsByDate.get(date) || [];
+      const existingLog = logByDate.get(date) || null;
+      if (entries.length === 0 && !existingLog) continue;
+
+      const sourceCounts = {
+        srcNaukri: 0,
+        srcLinkedin: 0,
+        srcApna: 0,
+        srcReferrals: 0,
+        srcOther: 0
+      };
+      const recruiterFreq = new Map();
+      let r1DoneRaw = 0;
+      let clearedToR2 = 0;
+      let r2DoneRaw = 0;
+      let clearedToR3 = 0;
+      let selectedCount = 0;
+
+      for (const c of entries) {
+        const srcField = classifySourceField(c.source);
+        sourceCounts[srcField] += 1;
+
+        const rec = String(c.recruiter || '').trim();
+        if (rec) recruiterFreq.set(rec, (recruiterFreq.get(rec) || 0) + 1);
+
+        const r1 = String(c.r1Status || '').trim();
+        if (r1 === 'Cleared') clearedToR2 += 1;
+        if (['Cleared', 'Rejected', 'HOLD'].includes(r1)) r1DoneRaw += 1;
+
+        const r2 = String(c.r2Status || '').trim();
+        if (r2 === 'Cleared') clearedToR3 += 1;
+        if (['Cleared', 'Rejected', 'HOLD'].includes(r2)) r2DoneRaw += 1;
+
+        const fin = String(c.finalStatus || '').trim();
+        if (['Selected', 'Joined'].includes(fin)) selectedCount += 1;
+      }
+
+      let topRecruiter = existingLog?.submittedBy || 'Satyaveer Singh';
+      let topRecCount = 0;
+      for (const [rec, count] of recruiterFreq.entries()) {
+        if (count > topRecCount) {
+          topRecCount = count;
+          topRecruiter = rec;
+        }
+      }
+
+      const existingShortlisted = Array.isArray(existingLog?.shortlistedCandidates)
+        ? existingLog.shortlistedCandidates
+        : [];
+      const callsMade = entries.length;
+      const r1Done = Math.max(clearedToR2, r1DoneRaw);
+      const r2Done = Math.max(clearedToR2, clearedToR3, r2DoneRaw);
+      const finallySelected = Math.max(selectedCount, existingShortlisted.length);
+      const r3Done = Math.max(clearedToR3, finallySelected);
+
+      const computedFields = {
+        date,
+        submittedBy: topRecruiter,
+        callsMade,
+        newCvsReceived: callsMade,
+        newCvsScreened: callsMade,
+        srcNaukri: sourceCounts.srcNaukri,
+        srcLinkedin: sourceCounts.srcLinkedin,
+        srcApna: sourceCounts.srcApna,
+        srcReferrals: sourceCounts.srcReferrals,
+        srcOther: sourceCounts.srcOther,
+        r1Done,
+        clearedToR2,
+        r2Done,
+        clearedToR3,
+        r3Done,
+        finallySelected
+      };
+
+      const isChanged =
+        !existingLog ||
+        Object.keys(computedFields).some(
+          (k) => existingLog[k] !== computedFields[k]
+        );
+
+      if (!isChanged) {
+        if (datesArg !== 'ALL' && existingLog) {
+          updatedLogs.push(existingLog);
+        }
+        continue;
+      }
+
+      const logId = existingLog?.id || `dlog-auto-${date}`;
+      const fullPayload = {
+        id: logId,
+        ...computedFields,
+        shortlistedCandidates: existingShortlisted,
+        remarks: existingLog?.remarks || ''
+      };
+
+      let savedDoc = fullPayload;
+      if (dbReady) {
+        const doc = await DailyUpdateLog.findOneAndUpdate(
+          { id: logId },
+          { $set: fullPayload },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        ).lean();
+        if (doc) savedDoc = doc;
+      }
+
+      inMemoryDailyLogs = [
+        ...inMemoryDailyLogs.filter((l) => l.id !== savedDoc.id && l.date !== savedDoc.date),
+        savedDoc
+      ].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+      updatedLogs.push(savedDoc);
+      if (broadcast) {
+        broadcastTrackerUpdated({ scope: 'dailyLogs', entry: savedDoc });
+      }
+    }
+
+    return updatedLogs;
+  } catch (err) {
+    console.warn('Auto daily log sync warning:', err.message);
+    return [];
+  }
+}
+
 async function fetchTrackerState() {
   try {
     await ensureDBConnected();
     if (getMongoConnectionStatus()) {
+      await recalculateDailyLogsForDates('ALL', { broadcast: false });
+
       const [cfgDoc, logDocs, candDocs] = await Promise.all([
         TrackerConfig.findOne({ id: 'default' }).lean(),
         DailyUpdateLog.find().sort({ date: 1, createdAt: 1 }).lean(),
@@ -479,8 +663,15 @@ export async function createCandidateTrackerEntry(req, res) {
       savedEntry
     ].sort((a, b) => (a.sNo || 0) - (b.sNo || 0));
 
+    const entryCallingDate = getCandidateCallingDate(savedEntry);
+    let syncedDailyLog = null;
+    if (entryCallingDate && entryCallingDate >= AUTO_SYNC_FROM_DATE) {
+      const synced = await recalculateDailyLogsForDates([entryCallingDate], { broadcast: true });
+      syncedDailyLog = synced[0] || null;
+    }
+
     broadcastTrackerUpdated({ scope: 'candidateEntries', entry: savedEntry });
-    return res.status(201).json({ success: true, entry: savedEntry });
+    return res.status(201).json({ success: true, entry: savedEntry, syncedDailyLog });
   } catch (err) {
     console.error('Error creating candidate tracker entry:', err.message);
     return res.status(500).json({ error: 'Failed to create candidate tracker entry' });
@@ -574,8 +765,18 @@ export async function updateCandidateTrackerEntry(req, res) {
       updatedEntry = { ...(previousEntry || {}), id, ...updates };
     }
 
-    // Real-time round count sync into matching DailyUpdateLog when R1/R2/Final transitions
-    if (previousEntry) {
+    // Real-time sync into DailyUpdateLog:
+    // - For dates >= 2026-12-12: exact full recalculation from CandidateTrackerEntry (zero drift across edits/date changes/source changes)
+    // - For historical dates < 2026-12-12: preserve existing incremental round delta sync
+    let syncedDailyLogs = [];
+    const prevDate = getCandidateCallingDate(previousEntry);
+    const nextDate = getCandidateCallingDate(updatedEntry);
+    const autoSyncDates = [prevDate, nextDate].filter((d) => d && d >= AUTO_SYNC_FROM_DATE);
+
+    if (autoSyncDates.length > 0) {
+      syncedDailyLogs = await recalculateDailyLogsForDates(autoSyncDates, { broadcast: true });
+      syncedDailyLog = syncedDailyLogs[syncedDailyLogs.length - 1] || null;
+    } else if (previousEntry) {
       const wasR1Cleared = String(previousEntry.r1Status || '').trim() === 'Cleared';
       const isR1Cleared = String(updatedEntry.r1Status || '').trim() === 'Cleared';
       const r1Delta = (isR1Cleared ? 1 : 0) - (wasR1Cleared ? 1 : 0);
@@ -665,7 +866,7 @@ export async function updateCandidateTrackerEntry(req, res) {
     }
 
     broadcastTrackerUpdated({ scope: 'candidateEntries', entry: updatedEntry });
-    return res.json({ success: true, entry: updatedEntry, syncedDailyLog });
+    return res.json({ success: true, entry: updatedEntry, syncedDailyLog, syncedDailyLogs });
   } catch (err) {
     console.error('Error updating candidate tracker entry:', err.message);
     return res.status(500).json({ error: 'Failed to update candidate tracker entry' });
@@ -676,18 +877,28 @@ export async function updateCandidateTrackerEntry(req, res) {
 export async function deleteCandidateTrackerEntry(req, res) {
   try {
     const { id } = req.params;
+    let deletedEntry = inMemoryCandidateEntries.find((c) => c.id === id) || null;
     try {
       await ensureDBConnected();
       if (getMongoConnectionStatus()) {
-        await CandidateTrackerEntry.findOneAndDelete({ id });
+        const doc = await CandidateTrackerEntry.findOneAndDelete({ id }).lean();
+        if (doc) deletedEntry = doc;
       }
     } catch (dbErr) {
       console.warn('MongoDB candidate tracker delete warning:', dbErr.message);
     }
 
     inMemoryCandidateEntries = inMemoryCandidateEntries.filter((c) => c.id !== id);
+
+    let syncedDailyLog = null;
+    const deletedDate = getCandidateCallingDate(deletedEntry);
+    if (deletedDate && deletedDate >= AUTO_SYNC_FROM_DATE) {
+      const synced = await recalculateDailyLogsForDates([deletedDate], { broadcast: true });
+      syncedDailyLog = synced[0] || null;
+    }
+
     broadcastTrackerUpdated({ scope: 'candidateEntries', deletedId: id });
-    return res.json({ success: true, id });
+    return res.json({ success: true, id, syncedDailyLog });
   } catch (err) {
     console.error('Error deleting candidate tracker entry:', err.message);
     return res.status(500).json({ error: 'Failed to delete candidate tracker entry' });
@@ -755,13 +966,15 @@ export async function syncCandidatesFromAts(req, res) {
       inMemoryCandidateEntries = [...inMemoryCandidateEntries, ...newlyCreated].sort(
         (a, b) => (a.sNo || 0) - (b.sNo || 0)
       );
+      await recalculateDailyLogsForDates('ALL', { broadcast: true });
       broadcastTrackerUpdated({ scope: 'candidateEntries', addedCount: newlyCreated.length });
     }
 
     return res.json({
       success: true,
       addedCount: newlyCreated.length,
-      candidateEntries: inMemoryCandidateEntries
+      candidateEntries: inMemoryCandidateEntries,
+      dailyLogs: inMemoryDailyLogs
     });
   } catch (err) {
     console.error('Error syncing ATS candidates into tracker:', err.message);

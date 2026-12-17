@@ -414,7 +414,11 @@ export const interviewTrackerApi = {
     }),
 
   createCandidateEntry: (entry: Partial<CandidateTrackerEntry>) =>
-    request<{ success: boolean; entry: CandidateTrackerEntry }>('/api/interview-tracker/candidates', {
+    request<{
+      success: boolean;
+      entry: CandidateTrackerEntry;
+      syncedDailyLog?: DailyUpdateLogEntry | null;
+    }>('/api/interview-tracker/candidates', {
       method: 'POST',
       body: JSON.stringify(entry)
     }),
@@ -424,18 +428,28 @@ export const interviewTrackerApi = {
       success: boolean;
       entry: CandidateTrackerEntry;
       syncedDailyLog?: DailyUpdateLogEntry | null;
+      syncedDailyLogs?: DailyUpdateLogEntry[];
     }>(`/api/interview-tracker/candidates/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(updates)
     }),
 
   deleteCandidateEntry: (id: string) =>
-    request<{ success: boolean; id: string }>(`/api/interview-tracker/candidates/${id}`, {
+    request<{
+      success: boolean;
+      id: string;
+      syncedDailyLog?: DailyUpdateLogEntry | null;
+    }>(`/api/interview-tracker/candidates/${id}`, {
       method: 'DELETE'
     }),
 
   syncFromAts: () =>
-    request<{ success: boolean; addedCount: number; candidateEntries: CandidateTrackerEntry[] }>(
+    request<{
+      success: boolean;
+      addedCount: number;
+      candidateEntries: CandidateTrackerEntry[];
+      dailyLogs?: DailyUpdateLogEntry[];
+    }>(
       '/api/interview-tracker/candidates/sync-from-ats',
       { method: 'POST' }
     ),

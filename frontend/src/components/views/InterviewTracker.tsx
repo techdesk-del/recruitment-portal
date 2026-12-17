@@ -451,10 +451,15 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
       }
       if (payload?.scope === 'dailyLogs' && payload.entry) {
         setDailyLogs((prev) => {
-          const exists = prev.some((l) => l.id === payload.entry.id);
-          return exists
-            ? prev.map((l) => (l.id === payload.entry.id ? payload.entry : l))
+          const exists = prev.some((l) => l.id === payload.entry.id || (payload.entry.date && l.date === payload.entry.date));
+          const merged = exists
+            ? prev.map((l) =>
+                l.id === payload.entry.id || (payload.entry.date && l.date === payload.entry.date)
+                  ? payload.entry
+                  : l
+              )
             : [...prev, payload.entry];
+          return merged.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
         });
         return;
       }
@@ -1537,6 +1542,27 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
       remarks: ''
     });
 
+    const upsertSyncedDailyLogs = (logsToUpsert: Array<DailyUpdateLogEntry | null | undefined>) => {
+      const valid = logsToUpsert.filter((l): l is DailyUpdateLogEntry => Boolean(l && l.id));
+      if (valid.length === 0) return;
+      setDailyLogs((prev) => {
+        const next = [...prev];
+        for (const incoming of valid) {
+          const idx = next.findIndex(
+            (l) => l.id === incoming.id || (incoming.date && l.date === incoming.date)
+          );
+          if (idx >= 0) {
+            next[idx] = incoming;
+          } else {
+            next.push(incoming);
+          }
+        }
+        next.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        saveLocalCache(config, next, candidateEntries);
+        return next;
+      });
+    };
+
     try {
       const res = await interviewTrackerApi.createCandidateEntry(entry);
       if (res?.entry) {
@@ -1545,6 +1571,9 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
           saveLocalCache(config, dailyLogs, synced);
           return synced;
         });
+      }
+      if (res?.syncedDailyLog) {
+        upsertSyncedDailyLogs([res.syncedDailyLog]);
       }
       setDbConnected(true);
       showToast('success', 'Candidate Saved', `${entry.candidateName} synced to MongoDB.`);
@@ -1578,12 +1607,24 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
           return synced;
         });
       }
-      if (res?.syncedDailyLog) {
-        const updatedLog = res.syncedDailyLog;
+      const logsToMerge = Array.isArray(res?.syncedDailyLogs) && res.syncedDailyLogs.length > 0
+        ? res.syncedDailyLogs
+        : res?.syncedDailyLog
+          ? [res.syncedDailyLog]
+          : [];
+      if (logsToMerge.length > 0) {
         setDailyLogs((prev) => {
-          const syncedLogs = prev.map((l) => (l.id === updatedLog.id ? updatedLog : l));
-          saveLocalCache(config, syncedLogs, candidateEntries);
-          return syncedLogs;
+          const next = [...prev];
+          for (const incoming of logsToMerge) {
+            const idx = next.findIndex(
+              (l) => l.id === incoming.id || (incoming.date && l.date === incoming.date)
+            );
+            if (idx >= 0) next[idx] = incoming;
+            else next.push(incoming);
+          }
+          next.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+          saveLocalCache(config, next, candidateEntries);
+          return next;
         });
       }
       setDbConnected(true);
@@ -1605,7 +1646,18 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
     saveLocalCache(config, dailyLogs, nextEntries);
 
     try {
-      await interviewTrackerApi.deleteCandidateEntry(id);
+      const res = await interviewTrackerApi.deleteCandidateEntry(id);
+      if (res?.syncedDailyLog) {
+        const incoming = res.syncedDailyLog;
+        setDailyLogs((prev) => {
+          const next = prev.some((l) => l.id === incoming.id || l.date === incoming.date)
+            ? prev.map((l) => (l.id === incoming.id || l.date === incoming.date ? incoming : l))
+            : [...prev, incoming];
+          next.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+          saveLocalCache(config, next, nextEntries);
+          return next;
+        });
+      }
       setDbConnected(true);
       showToast('info', 'Candidate Removed', 'Row deleted from MongoDB.');
     } catch (err: any) {
@@ -1621,10 +1673,15 @@ export const InterviewTracker: React.FC<{ ceoOnly?: boolean }> = ({ ceoOnly = fa
     setIsSyncingAts(true);
     try {
       const res = await interviewTrackerApi.syncFromAts();
+      const nextCands = res?.candidateEntries || candidateEntries;
+      const nextLogs = Array.isArray(res?.dailyLogs) ? res.dailyLogs : dailyLogs;
       if (res?.candidateEntries) {
-        setCandidateEntries(res.candidateEntries);
-        saveLocalCache(config, dailyLogs, res.candidateEntries);
+        setCandidateEntries(nextCands);
       }
+      if (Array.isArray(res?.dailyLogs)) {
+        setDailyLogs(nextLogs);
+      }
+      saveLocalCache(config, nextLogs, nextCands);
       showToast(
         'success',
         'ATS Sync Complete',
